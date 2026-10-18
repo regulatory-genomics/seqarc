@@ -1,10 +1,10 @@
 // Chimeric alignment detection algorithms
 
-use crate::star::align::SeedCluster;
 use crate::star::align::score::AlignmentScorer;
 use crate::star::align::seed::Seed;
 use crate::star::align::stitch::{cluster_seeds, stitch_seeds, stitch_seeds_with_jdb};
 use crate::star::align::transcript::Transcript;
+use crate::star::align::SeedCluster;
 use crate::star::chimeric::score::classify_junction_type;
 use crate::star::chimeric::segment::{ChimericAlignment, ChimericSegment};
 use crate::star::error::Error;
@@ -332,7 +332,10 @@ impl<'a> ChimericDetector<'a> {
                 continue;
             }
 
-            results.push(ChimericAlignment::new(donor_seg.clone(), acceptor_seg.clone()));
+            results.push(ChimericAlignment::new(
+                donor_seg.clone(),
+                acceptor_seg.clone(),
+            ));
         }
 
         Ok(results)
@@ -849,10 +852,10 @@ mod tests {
     use crate::star::align::stitch::WindowAlignment;
     use crate::star::align::transcript::{Exon, Transcript};
     use crate::star::genome::Genome;
-    use crate::star::index::GenomeIndex;
     use crate::star::index::packed_array::PackedArray;
     use crate::star::index::sa_index::SaIndex;
     use crate::star::index::suffix_array::SuffixArray;
+    use crate::star::index::GenomeIndex;
     use crate::star::junction::SpliceJunctionDb;
     use noodles::sam::alignment::record::cigar;
 
@@ -864,7 +867,6 @@ mod tests {
         let n_genome = chr_pad * 2;
         let sequence = vec![0u8; 2 * n_genome as usize];
         Genome {
-
             sequence: sequence.into(),
             n_genome,
             n_genome_real: n_genome,
@@ -1049,12 +1051,6 @@ mod tests {
         Parameters::parse_from(full_args)
     }
 
-
-
-
-
-
-
     // --- detect_chimeric_old tests ---
 
     fn make_read_seq(n: usize) -> Vec<u8> {
@@ -1188,7 +1184,7 @@ mod tests {
         let read_len = 100usize;
         let t_main = make_clipped_transcript(0, 0, false, read_len, 0, 40); // 60 bp aligned
         let t_partner = make_clipped_transcript(1, 0, false, read_len, 60, 0); // 40 bp aligned
-        // combined_score = 60 + 40 = 100, 100 + 5 = 105 >= 100 → OK, should pass
+                                                                               // combined_score = 60 + 40 = 100, 100 + 5 = 105 >= 100 → OK, should pass
         let all = vec![t_main.clone(), t_partner];
         let result =
             detect_chimeric_old(&all, &t_main, &read_seq_n(read_len), "r", &params, &index)

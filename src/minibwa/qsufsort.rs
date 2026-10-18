@@ -153,7 +153,13 @@ pub(crate) fn sort_split(
     }
 
     if t > 0 {
-        sort_split(v_arr, idx, highest_pos - t + 1, highest_pos, num_sorted_char);
+        sort_split(
+            v_arr,
+            idx,
+            highest_pos - t + 1,
+            highest_pos,
+            num_sorted_char,
+        );
     }
 }
 
@@ -429,7 +435,4 @@ pub(crate) fn transform(
 }
 
 #[cfg(test)]
-mod tests {
-    
-
-}
+mod tests {}

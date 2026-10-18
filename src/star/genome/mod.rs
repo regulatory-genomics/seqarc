@@ -43,7 +43,11 @@ impl GenomeSeq {
                     fwd[i]
                 } else {
                     let f = fwd[2 * n - 1 - i];
-                    if f < 4 { 3 - f } else { f }
+                    if f < 4 {
+                        3 - f
+                    } else {
+                        f
+                    }
                 }
             }
         }
@@ -136,7 +140,6 @@ pub struct Genome {
     /// Padded start positions of each chromosome in the genome.
     /// Length = n_chr_real + 1; the last entry is n_genome (total size).
     pub chr_start: Vec<u64>,
-
 }
 
 /// Compute STAR's bin-padded chromosome start offsets: `chr_start[i]` is chromosome
@@ -294,7 +297,10 @@ impl Genome {
     /// Write the `Genome` section (forward-strand padded sequence, exactly
     /// `n_genome` bytes) through `sink`.
     pub fn write_genome_section(&self, sink: &mut dyn SectionSink) -> Result<(), Error> {
-        sink.write_section("Genome", &self.sequence.as_slice()[..self.n_genome as usize])
+        sink.write_section(
+            "Genome",
+            &self.sequence.as_slice()[..self.n_genome as usize],
+        )
     }
 
     /// Write the chromosome metadata text sections through `sink`:
@@ -323,7 +329,6 @@ impl Genome {
         sink.write_section("chrStart.txt", &buf)?;
         Ok(())
     }
-
 }
 
 #[cfg(test)]

@@ -10,8 +10,8 @@ use std::io::{BufWriter, Write};
 use crate::star::error::Error;
 use crate::star::genome::Genome;
 use crate::star::index::packed_stream::PackedStreamWriter;
-use crate::star::junction::SpliceJunctionDb;
 use crate::star::junction::sjdb_insert::{self, PreparedJunction};
+use crate::star::junction::SpliceJunctionDb;
 use crate::star::params::Parameters;
 use sa_index::SaIndex;
 use suffix_array::SuffixArray;
@@ -164,9 +164,7 @@ impl GenomeIndex {
                         // serialises the whole build. The SAindex is built
                         // afterwards via a parallel pass over the on-disk
                         // SA.
-                        sa_writer
-                            .write_one(packed_value)
-                            .map_err(section_io)?;
+                        sa_writer.write_one(packed_value).map_err(section_io)?;
                         Ok(())
                     },
                 )?;
@@ -177,9 +175,12 @@ impl GenomeIndex {
                 sa_writer.finish().map_err(section_io)?;
             }
             sa_buf.flush().map_err(section_io)?;
-            Ok(crate::star::index::packed_array::PackedArray::data_byte_len_for(
-                word_length, n_entries,
-            ) as u64)
+            Ok(
+                crate::star::index::packed_array::PackedArray::data_byte_len_for(
+                    word_length,
+                    n_entries,
+                ) as u64,
+            )
         })?;
 
         // Parallel SAindex build via chunked pread on the just-written
@@ -220,10 +221,7 @@ impl GenomeIndex {
             }
             w.write_all(sa_index.data.data()).map_err(section_io)?;
             w.flush().map_err(section_io)?;
-            Ok(
-                8 + 8 * (sa_index.nbases as u64 + 1)
-                    + sa_index.data.data().len() as u64,
-            )
+            Ok(8 + 8 * (sa_index.nbases as u64 + 1) + sa_index.data.data().len() as u64)
         })?;
         drop(sa_index);
 
@@ -233,8 +231,7 @@ impl GenomeIndex {
 
         // Sjdb section.
         if !prepared_junctions.is_empty() {
-            let bytes =
-                sjdb_insert::sjdb_info_bytes(&prepared_junctions, params.sjdb_overhang)?;
+            let bytes = sjdb_insert::sjdb_info_bytes(&prepared_junctions, params.sjdb_overhang)?;
             sink.write_section("sjdbInfo.txt", &bytes)?;
             log::info!("Wrote sjdb section: {} junctions", prepared_junctions.len());
         }

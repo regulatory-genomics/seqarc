@@ -1,15 +1,10 @@
 #![allow(unused_variables)]
 
-use crate::minibwa::bwt::{
-    mb_bwt_gen_sa, mb_bwt_init_from_raw, mb_bwt_load_raw, mb_bwt_save,
-    Bwt,
-};
+use crate::minibwa::bwt::{mb_bwt_gen_sa, mb_bwt_init_from_raw, mb_bwt_load_raw, mb_bwt_save, Bwt};
 use crate::minibwa::bwtgen::mb_bwtgen;
 use crate::minibwa::ketopt::{ketopt, KoLongOpt, KETOPT_INIT};
 use crate::minibwa::kommon::{kom_atoi, kom_atol, kom_panic, kom_parse_num};
-use crate::minibwa::l2bit::{
-    l2b_get0, l2b_import, l2b_save, l2b_save_pac, L2b,
-};
+use crate::minibwa::l2bit::{l2b_get0, l2b_import, l2b_save, l2b_save_pac, L2b};
 use rayon::prelude::*;
 
 fn run_with_index_pool<R: Send>(n_thread: i32, f: impl FnOnce() -> R + Send) -> R {
@@ -400,13 +395,11 @@ pub(crate) fn usage_index(to_stdout: bool, seed: u64, sa_bit: i32, n_thread: i32
 
 /// Original C global function `main_index` from `minibwa/index.c:193`.
 pub(crate) fn main_index(argv: &[String]) -> (i32, String) {
-    let long_opts = [
-        KoLongOpt {
-            name: Some("help".into()),
-            has_arg: 0,
-            val: 901,
-        },
-    ];
+    let long_opts = [KoLongOpt {
+        name: Some("help".into()),
+        has_arg: 0,
+        val: 901,
+    }];
     let argc = argv.len() as i32;
     let mut args = argv.to_vec();
     let mut o = KETOPT_INIT.clone();
@@ -517,7 +510,6 @@ pub(crate) fn main_index(argv: &[String]) -> (i32, String) {
 mod tests {
     use super::*;
     use crate::minibwa::l2bit::{l2b_add_seq, l2b_format_seq, L2b};
-    
 
     #[test]
     fn bwt_libsais_builds_loadable_forward_reverse_index() {
@@ -532,5 +524,4 @@ mod tests {
         assert_eq!(bwt.sa[0], u64::MAX);
         assert!(bwt.primary <= bwt.seq_len);
     }
-
 }

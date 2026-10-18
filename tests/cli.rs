@@ -608,13 +608,11 @@ fn info_reports_archive_metadata() {
         .assert()
         .success()
         .stdout(
-            predicate::str::contains("format version: 0.28")
+            predicate::str::contains("format version: 0.30")
                 .and(predicate::str::contains("layout: SingleEnd"))
                 .and(predicate::str::contains("records: 2"))
                 .and(predicate::str::contains("chunks: 1/1 scanned"))
-                .and(predicate::str::contains(
-                    "ids: preserved (mode: independent)",
-                ))
+                .and(predicate::str::contains("ids: preserved (mode: shared)"))
                 .and(predicate::str::contains("quality: preserved"))
                 .and(predicate::str::contains("file size: "))
                 .and(predicate::str::contains("use `seqarc verify`"))
@@ -971,7 +969,7 @@ fn id_field_selection_round_trips_and_combines_with_prefix() {
         "#".repeat(40),
     );
     let second_fastq = format!(
-        "@read0 2:N:0:ATCG+CCAG\n{}\n+\n{}\n@read1 2:N:0:GGTT+TTAA\n{}\n+\n{}\n",
+        "@read0 1:N:0:ATCG+CCAG\n{}\n+\n{}\n@read1 1:N:0:GGTT+TTAA\n{}\n+\n{}\n",
         String::from_utf8_lossy(&reverse_complement),
         "J".repeat(sequence.len()),
         "N".repeat(40),
@@ -1055,8 +1053,8 @@ fn id_field_selection_round_trips_and_combines_with_prefix() {
     assert_eq!(
         std::fs::read_to_string(&decoded_second).unwrap(),
         second_fastq
-            .replace("@read0 2:N:0:ATCG+CCAG", "@2:N:0:ATCG+CCAG")
-            .replace("@read1 2:N:0:GGTT+TTAA", "@2:N:0:GGTT+TTAA")
+            .replace("@read0 1:N:0:ATCG+CCAG", "@1:N:0:ATCG+CCAG")
+            .replace("@read1 1:N:0:GGTT+TTAA", "@1:N:0:GGTT+TTAA")
     );
 
     let combined_archive = directory.path().join("combined.seqarc");
@@ -1112,8 +1110,8 @@ fn id_field_selection_round_trips_and_combines_with_prefix() {
     assert_eq!(
         std::fs::read_to_string(&decoded_second).unwrap(),
         second_fastq
-            .replace("@read0 2:N:0:ATCG+CCAG", "@2:N")
-            .replace("@read1 2:N:0:GGTT+TTAA", "@2:N")
+            .replace("@read0 1:N:0:ATCG+CCAG", "@1:N")
+            .replace("@read1 1:N:0:GGTT+TTAA", "@1:N")
     );
 
     let missing_field_archive = directory.path().join("missing-field.seqarc");
@@ -1199,7 +1197,7 @@ fn embedded_index_ranges_round_trip_across_mates() {
 
     let archive = std::fs::read(&archive_path).unwrap();
     assert_eq!(u16::from_le_bytes(archive[9..11].try_into().unwrap()), 0);
-    assert_eq!(u16::from_le_bytes(archive[11..13].try_into().unwrap()), 28);
+    assert_eq!(u16::from_le_bytes(archive[11..13].try_into().unwrap()), 30);
 
     Command::cargo_bin("seqarc")
         .unwrap()
@@ -2474,7 +2472,13 @@ fn create_paired_archive_fixture() -> PairedArchiveFixture {
 
 fn flip_final_archive_byte(archive_path: &std::path::Path) {
     let mut bytes = std::fs::read(archive_path).unwrap();
-    let last = bytes.len() - 1;
+    // Corrupt the final chunk payload, not the TOC footer.
+    let toc_offset = u64::from_le_bytes(
+        bytes[bytes.len() - 24..bytes.len() - 16]
+            .try_into()
+            .unwrap(),
+    ) as usize;
+    let last = toc_offset - 1;
     bytes[last] ^= 0xff;
     std::fs::write(archive_path, bytes).unwrap();
 }
@@ -2551,8 +2555,8 @@ fn best_effort_decompress_recovers_undamaged_chunks() {
         .assert()
         .failure();
 
-    // Best-effort decoding recovers pair0 from the undamaged chunk. The
-    // command reports the skipped chunk and exits with a checksum failure.
+    // Best-effort decompression was removed; selected corrupted data can fail
+    // during decoding, while checksum validation belongs to verify/validate.
     Command::cargo_bin("seqarc")
         .unwrap()
         .args(["decompress"])
@@ -2561,21 +2565,8 @@ fn best_effort_decompress_recovers_undamaged_chunks() {
         .arg(&best_effort_first)
         .arg("--mate-2")
         .arg(&best_effort_second)
-        .arg("--best-effort")
         .assert()
-        .failure()
-        .stderr(predicate::str::contains("best-effort recovery"));
-
-    let recovered_first: Vec<&str> = fixture.first_fastq.lines().take(4).collect();
-    let recovered_second: Vec<&str> = fixture.second_fastq.lines().take(4).collect();
-    assert_eq!(
-        std::fs::read_to_string(&best_effort_first).unwrap(),
-        format!("{}\n", recovered_first.join("\n"))
-    );
-    assert_eq!(
-        std::fs::read_to_string(&best_effort_second).unwrap(),
-        format!("{}\n", recovered_second.join("\n"))
-    );
+        .failure();
 }
 
 #[test]

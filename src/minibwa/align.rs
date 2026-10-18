@@ -1,17 +1,17 @@
 #![allow(unused_variables)]
 
-use crate::minibwa::ksw2::{
-    KswExtz, ksw_push_cigar, ksw_reset_extz, KSW_EZ_APPROX_MAX, KSW_EZ_EXTZ_ONLY,
-    KSW_EZ_REV_CIGAR, KSW_EZ_RIGHT,
-};
 use crate::minibwa::ksw2::Ksw2Scratch;
+use crate::minibwa::ksw2::{
+    ksw_push_cigar, ksw_reset_extz, KswExtz, KSW_EZ_APPROX_MAX, KSW_EZ_EXTZ_ONLY, KSW_EZ_REV_CIGAR,
+    KSW_EZ_RIGHT,
+};
 use crate::minibwa::ksw2_extd2_sse::ksw_extd2_sse;
 use crate::minibwa::ksw2_extz2_sse::ksw_extz2_sse;
 use crate::minibwa::ksw2_ll_sse::{ksw_ll_i16, ksw_ll_qinit};
 use crate::minibwa::l2bit::l2b_getseq;
 use crate::minibwa::lchain::Anchor;
 use crate::minibwa::map_algo::{
-    mb_cal_mblen, mb_filter_hits, mb_hit_sort, MapIndex, mb_split_hit, mb_squeeze_a,
+    mb_cal_mblen, mb_filter_hits, mb_hit_sort, mb_split_hit, mb_squeeze_a, MapIndex,
     MB_PARENT_TMP_PRI, MB_PARENT_UNSET,
 };
 use crate::minibwa::mbpriv::{
@@ -283,7 +283,6 @@ pub(crate) fn mb_fix_cigar(
     }
 }
 
-
 /// Original C global function `mb_update_extra` from `minibwa/align.c:218`.
 pub(crate) fn mb_update_extra(
     r: &mut Hit,
@@ -488,7 +487,8 @@ pub(crate) fn mb_align_pair(
             ez.mqe_t = qlen - 1;
             if ez.mqe + end_bonus >= ez.max as i32 {
                 ez.reach_end = 1;
-                ksw_push_cigar(&mut ez.n_cigar,
+                ksw_push_cigar(
+                    &mut ez.n_cigar,
                     &mut ez.m_cigar,
                     &mut ez.cigar,
                     MB_CIGAR_MATCH,
@@ -507,7 +507,8 @@ pub(crate) fn mb_align_pair(
             n_mm += (tseq[j] > 3 || qseq[j] > 3 || sc < 0) as i32;
         }
         if n_mm <= 3 || ez.score > max_gapped_score {
-            ksw_push_cigar(&mut ez.n_cigar,
+            ksw_push_cigar(
+                &mut ez.n_cigar,
                 &mut ez.m_cigar,
                 &mut ez.cigar,
                 MB_CIGAR_MATCH,
@@ -527,7 +528,8 @@ pub(crate) fn mb_align_pair(
         ksw_reset_extz(ez);
         ez.zdropped = 1;
     } else if opt.q == opt.q2 && opt.e == opt.e2 {
-        ksw_extz2_sse(scratch,
+        ksw_extz2_sse(
+            scratch,
             qlen,
             qseq,
             tlen,
@@ -543,7 +545,8 @@ pub(crate) fn mb_align_pair(
             ez,
         );
     } else {
-        ksw_extd2_sse(scratch,
+        ksw_extd2_sse(
+            scratch,
             qlen,
             qseq,
             tlen,
@@ -1013,7 +1016,9 @@ pub(crate) fn mb_align1(
             let qseq = &mut qseq0[rev as usize][qs0 as usize..qs as usize];
             mb_seq_rev((qs - qs0) as u32, qseq);
             mb_seq_rev((ts - ts0) as u32, &mut tseq[..(ts - ts0) as usize]);
-            mb_align_pair(scratch, opt,
+            mb_align_pair(
+                scratch,
+                opt,
                 qs - qs0,
                 qseq,
                 (ts - ts0) as i32,
@@ -1108,7 +1113,9 @@ pub(crate) fn mb_align1(
             }
             l2b_getseq(&mi.l2b, tid, ts, te, &mut tseq[..(te - ts) as usize]);
             let qseq = &qseq0[rev as usize][qs as usize..qe as usize];
-            mb_align_pair(scratch, opt,
+            mb_align_pair(
+                scratch,
+                opt,
                 qe - qs,
                 qseq,
                 (te - ts) as i32,
@@ -1120,7 +1127,8 @@ pub(crate) fn mb_align1(
                 ksw_flag | KSW_EZ_APPROX_MAX,
                 ez,
             );
-            let zdrop_code = mm_test_zdrop(opt,
+            let zdrop_code = mm_test_zdrop(
+                opt,
                 qseq,
                 &tseq[..(te - ts) as usize],
                 ez.n_cigar as u32,
@@ -1129,7 +1137,9 @@ pub(crate) fn mb_align1(
                 is_sr,
             );
             if zdrop_code != 0 {
-                mb_align_pair(scratch, opt,
+                mb_align_pair(
+                    scratch,
+                    opt,
                     qe - qs,
                     qseq,
                     (te - ts) as i32,
@@ -1203,7 +1213,9 @@ pub(crate) fn mb_align1(
     if dropped == 0 && qe1 < qe0 && te1 < te0 {
         l2b_getseq(&mi.l2b, tid, te1, te0, &mut tseq[..(te0 - te1) as usize]);
         let qseq = &qseq0[rev as usize][qe1 as usize..qe0 as usize];
-        mb_align_pair(scratch, opt,
+        mb_align_pair(
+            scratch,
+            opt,
             qe0 - qe1,
             qseq,
             (te0 - te1) as i32,
@@ -1253,7 +1265,8 @@ pub(crate) fn mb_align1(
     if r.p.is_some() {
         l2b_getseq(&mi.l2b, tid, ts1, te1, &mut tseq[..(te1 - ts1) as usize]);
         let qslice = &qseq0[r.rev() as usize][qs1 as usize..qe1 as usize];
-        mb_update_extra(r,
+        mb_update_extra(
+            r,
             qslice,
             &tseq[..(te1 - ts1) as usize],
             mat,
@@ -1333,7 +1346,9 @@ pub(crate) fn mb_align1_inv(
     }
     q_off = ql - (q_off + 1);
     t_off = tl - (t_off + 1);
-    mb_align_pair(scratch, opt,
+    mb_align_pair(
+        scratch,
+        opt,
         ql - q_off,
         &qseq[q_off as usize..],
         tl - t_off,
@@ -1366,7 +1381,8 @@ pub(crate) fn mb_align1_inv(
     }
     r_inv.ts = r1.te + t_off as i64;
     r_inv.te = r_inv.ts + ez.max_t as i64 + 1;
-    mb_update_extra(r_inv,
+    mb_update_extra(
+        r_inv,
         &qseq[q_off as usize..],
         &tseq[t_off as usize..],
         mat,
@@ -1438,7 +1454,14 @@ pub(crate) fn mb_recal_max_dp(r: &Hit, b2: f64, match_sc: i32, qlen: i32) -> i32
 }
 
 /// Original C global function `mb_update_dp_max` from `minibwa/align.c:861`.
-pub(crate) fn mb_update_dp_max(qlen: i32, n_regs: i32, regs: &mut [Hit], frac: f64, a: i32, b: i32) {
+pub(crate) fn mb_update_dp_max(
+    qlen: i32,
+    n_regs: i32,
+    regs: &mut [Hit],
+    frac: f64,
+    a: i32,
+    b: i32,
+) {
     let mut max = -1;
     let mut max2 = -1;
     let mut max_i = -1;
@@ -1516,12 +1539,7 @@ pub(crate) fn mb_align_skeleton_with_scratch(
     let n_a = mb_squeeze_a(n_regs, regs, a);
     let mut ez = KswExtz::default();
     let mut mat = [0i8; 25];
-    crate::minibwa::ksw2::ksw_gen_nt4_mat(
-        &mut mat,
-        opt.a as i8,
-        opt.b as i8,
-        opt.b_ambi as i8,
-    );
+    crate::minibwa::ksw2::ksw_gen_nt4_mat(&mut mat, opt.a as i8, opt.b as i8, opt.b_ambi as i8);
     tseq.clear();
     let mut i = 0usize;
     while i < n_regs as usize {
@@ -1548,7 +1566,8 @@ pub(crate) fn mb_align_skeleton_with_scratch(
             let (left, right) = regs.split_at_mut(i);
             let r1 = &left[i - 1];
             let rcur = &right[0];
-            if mb_align1_inv(scratch, opt, mi, qlen, &mut qseq0, r1, rcur, &mut rinv, &mut ez, tseq, &mat,
+            if mb_align1_inv(
+                scratch, opt, mi, qlen, &mut qseq0, r1, rcur, &mut rinv, &mut ez, tseq, &mat,
             ) != 0
             {
                 mb_insert_reg(&rinv, i as i32, &mut n_regs, regs);
@@ -1572,7 +1591,6 @@ mod tests {
 
     use crate::minibwa::ksw2::KSW_EZ_GENERIC_SC;
     use crate::minibwa::options::{mb_opt_init, MapOpts};
-    
 
     #[test]
     fn zdrop_tracker_records_largest_drop() {
@@ -1621,14 +1639,7 @@ mod tests {
             -1, -1,
         ];
         assert_eq!(
-            mm_test_zdrop(&opt,
-                &qseq,
-                &tseq,
-                1,
-                &[6 << 4 | MB_CIGAR_MATCH],
-                &mat,
-                1
-            ),
+            mm_test_zdrop(&opt, &qseq, &tseq, 1, &[6 << 4 | MB_CIGAR_MATCH], &mat, 1),
             1
         );
     }
@@ -1825,16 +1836,13 @@ mod tests {
         let mut opt = MapOpts::default();
         mb_opt_init(&mut opt);
         let mut mat = [0i8; 25];
-        crate::minibwa::ksw2::ksw_gen_nt4_mat(
-            &mut mat,
-            opt.a as i8,
-            opt.b as i8,
-            opt.b_ambi as i8,
-        );
+        crate::minibwa::ksw2::ksw_gen_nt4_mat(&mut mat, opt.a as i8, opt.b as i8, opt.b_ambi as i8);
         let q = vec![0, 1, 2, 3];
         let t = vec![0, 1, 2, 3];
         let mut ez = KswExtz::default();
-        mb_align_pair(&mut Ksw2Scratch::default(), &opt,
+        mb_align_pair(
+            &mut Ksw2Scratch::default(),
+            &opt,
             q.len() as i32,
             &q,
             t.len() as i32,
@@ -1850,7 +1858,9 @@ mod tests {
         assert_eq!(ez.cigar[0], 4 << 4 | MB_CIGAR_MATCH);
         assert_eq!(ez.score, 8);
 
-        mb_align_pair(&mut Ksw2Scratch::default(), &opt,
+        mb_align_pair(
+            &mut Ksw2Scratch::default(),
+            &opt,
             5,
             &[0, 1, 1, 2, 3],
             4,
@@ -1868,7 +1878,9 @@ mod tests {
             .any(|c| (*c & 0xf) == MB_CIGAR_INS));
 
         opt.max_sw_mat = 1;
-        mb_align_pair(&mut Ksw2Scratch::default(), &opt,
+        mb_align_pair(
+            &mut Ksw2Scratch::default(),
+            &opt,
             q.len() as i32,
             &q,
             t.len() as i32 + 1,
@@ -1889,12 +1901,7 @@ mod tests {
         let mut opt = MapOpts::default();
         mb_opt_init(&mut opt);
         let mut mat = [0i8; 25];
-        crate::minibwa::ksw2::ksw_gen_nt4_mat(
-            &mut mat,
-            opt.a as i8,
-            opt.b as i8,
-            opt.b_ambi as i8,
-        );
+        crate::minibwa::ksw2::ksw_gen_nt4_mat(&mut mat, opt.a as i8, opt.b as i8, opt.b_ambi as i8);
         let target = "TCCCCATACCCAACCCCCTGGTCAACCTCAACCTAGGCCTCCTATTTATTCTAGCCACCTCTAGCCTAGCCGTTTACTCAATCCTCTGATCAGGGTGAGCATCAAACTC"
                 .bytes()
                 .map(|c| match c {
@@ -1916,7 +1923,9 @@ mod tests {
             })
             .collect::<Vec<_>>();
         let mut ez = KswExtz::default();
-        mb_align_pair(&mut Ksw2Scratch::default(), &opt,
+        mb_align_pair(
+            &mut Ksw2Scratch::default(),
+            &opt,
             query.len() as i32,
             &query,
             target.len() as i32,
@@ -1963,7 +1972,9 @@ mod tests {
                 _ => 4,
             })
             .collect::<Vec<_>>();
-        mb_align_pair(&mut Ksw2Scratch::default(), &opt,
+        mb_align_pair(
+            &mut Ksw2Scratch::default(),
+            &opt,
             query.len() as i32,
             &query,
             target.len() as i32,
@@ -1998,7 +2009,9 @@ mod tests {
                 _ => 4,
             })
             .collect::<Vec<_>>();
-        mb_align_pair(&mut Ksw2Scratch::default(), &opt,
+        mb_align_pair(
+            &mut Ksw2Scratch::default(),
+            &opt,
             query.len() as i32,
             &query,
             target.len() as i32,
@@ -2013,5 +2026,4 @@ mod tests {
         assert_eq!(ez.n_cigar, 0);
         assert_eq!(ez.max, 0);
     }
-
 }

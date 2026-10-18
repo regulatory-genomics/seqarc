@@ -17,7 +17,6 @@ const fn make_kom_nt4_table() -> [u8; 256] {
 
 pub(crate) const KOM_NT4_TABLE: [u8; 256] = make_kom_nt4_table();
 
-
 /// Original C global function `kom_parse_num` from `minibwa/kommon.c:19`.
 pub(crate) fn kom_parse_num(str_: &str) -> (i64, usize) {
     let bytes = str_.as_bytes();
@@ -204,5 +203,4 @@ mod tests {
         assert_eq!(kom_atol(neg), libc::c_long::MIN as i64);
         assert_eq!(kom_atoi("4294967297"), 1);
     }
-
 }

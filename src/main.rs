@@ -9,7 +9,7 @@ use seqarc::{
     AlignedRecordGroup, AlignedRecordSink, AlignerKind, AlignmentCompressionOptions,
     AlignmentLayout, ArchiveInfo, DecompressionOptions, EmbeddedIndexMate, EmbeddedIndexRange,
     Error, FastxReader, Format, GenomeIndexBuildOptions, QualityMode, ReadRecord, Result,
-    SectionBreakdown, SequenceRecordGroup,
+    SectionBreakdown, SequenceRecordGroup, StreamSelection,
 };
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Write};
@@ -192,15 +192,19 @@ struct DecompressArgs {
     archive: PathBuf,
     /// Primary output; mate 1 for paired archives.
     #[arg(short = '1', long)]
-    mate_1: PathBuf,
+    mate_1: Option<PathBuf>,
     /// Optional mate-2 output. Required for paired archives.
     #[arg(short = '2', long)]
     mate_2: Option<PathBuf>,
+    /// Select streams to decode, independently: R1,R2,I1,I2. If omitted,
+    /// every stream is selected and the traditional output requirements apply.
+    #[arg(long = "streams", value_delimiter = ',')]
+    streams: Option<Vec<String>>,
     /// Optional index-read output for I1. Required when the archive stores index reads.
     #[arg(long = "index-output-1")]
     index_output_1: Option<PathBuf>,
     /// Optional index-read output for I2. Requires --index-output-1.
-    #[arg(long = "index-output-2", requires = "index_output_1")]
+    #[arg(long = "index-output-2")]
     index_output_2: Option<PathBuf>,
     #[arg(long, value_enum, default_value_t = OutputFormat::Fastq)]
     format: OutputFormat,
@@ -221,10 +225,6 @@ struct DecompressArgs {
     /// Replace existing output files.
     #[arg(long)]
     force: bool,
-    /// Skip chunks that fail their checksum instead of aborting, recovering
-    /// records from all undamaged chunks.
-    #[arg(long)]
-    best_effort: bool,
 }
 
 #[derive(Args)]
@@ -408,9 +408,8 @@ impl AtomicPath {
         // path. POSIX rename atomically replaces an existing destination, so
         // no explicit remove is needed; removing first would open a crash
         // window in which both the old and new archives are lost.
-        let partial = File::open(&self.partial_path).map_err(|error| {
-            io_path_error(&self.partial_path, error)
-        })?;
+        let partial = File::open(&self.partial_path)
+            .map_err(|error| io_path_error(&self.partial_path, error))?;
         partial.sync_all()?;
         drop(partial);
         std::fs::rename(&self.partial_path, &self.final_path)?;
@@ -477,6 +476,7 @@ struct OutputSink {
     second: Option<RecordWriter>,
     index: Vec<Option<RecordWriter>>,
     format: Format,
+    selection: StreamSelection,
 }
 
 impl AlignedRecordSink for OutputSink {
@@ -488,14 +488,17 @@ impl AlignedRecordSink for OutputSink {
                         "single-end archive received two output paths".into(),
                     ));
                 }
-                write_record(self.first.as_mut().unwrap(), &record, self.format)?;
+                if self.selection.biological[0] {
+                    write_record(self.first.as_mut().unwrap(), &record, self.format)?;
+                }
             }
             SequenceRecordGroup::Paired(first, second) => {
-                let second_writer = self.second.as_mut().ok_or_else(|| {
-                    Error::InvalidInput("paired archive requires a second output path".into())
-                })?;
-                write_record(self.first.as_mut().unwrap(), &first, self.format)?;
-                write_record(second_writer, &second, self.format)?;
+                if self.selection.biological[0] {
+                    write_record(self.first.as_mut().unwrap(), &first, self.format)?;
+                }
+                if self.selection.biological[1] {
+                    write_record(self.second.as_mut().unwrap(), &second, self.format)?;
+                }
             }
         }
         if group.index_reads.len() != self.index.len() {
@@ -505,26 +508,27 @@ impl AlignedRecordSink for OutputSink {
                 self.index.len()
             )));
         }
-        for (writer, index_record) in self.index.iter_mut().zip(&group.index_reads) {
-            write_record(
-                writer.as_mut().expect("index output writer is required"),
-                index_record,
-                self.format,
-            )?;
+        for (stream, (writer, index_record)) in
+            self.index.iter_mut().zip(&group.index_reads).enumerate()
+        {
+            if self.selection.selects_index(stream) {
+                write_record(writer.as_mut().unwrap(), index_record, self.format)?;
+            }
         }
         Ok(())
     }
 
     fn finish(&mut self) -> Result<()> {
-        self.first.take().unwrap().finish()?;
+        if let Some(first) = self.first.take() {
+            first.finish()?;
+        }
         if let Some(second) = self.second.take() {
             second.finish()?;
         }
         for writer in self.index.iter_mut() {
-            writer
-                .take()
-                .ok_or_else(|| Error::InvalidInput("index output writer is missing".into()))?
-                .finish()?;
+            if let Some(writer) = writer.take() {
+                writer.finish()?;
+            }
         }
         Ok(())
     }
@@ -981,8 +985,9 @@ fn decompress_command(args: DecompressArgs) -> Result<()> {
     if args.threads == 0 {
         return Err(Error::InvalidInput("--threads must be nonzero".into()));
     }
+    let requested_selection = parse_stream_selection(args.streams.as_deref())?;
     let output_paths = [
-        Some(&args.mate_1),
+        args.mate_1.as_ref(),
         args.mate_2.as_ref(),
         args.index_output_1.as_ref(),
         args.index_output_2.as_ref(),
@@ -997,38 +1002,97 @@ fn decompress_command(args: DecompressArgs) -> Result<()> {
             }
         }
     }
-    let first_path = AtomicPath::new(args.mate_1, args.force)?;
+    let first_path = args
+        .mate_1
+        .map(|path| AtomicPath::new(path, args.force))
+        .transpose()?;
     let second_path = args
         .mate_2
         .map(|path| AtomicPath::new(path, args.force))
         .transpose()?;
+    let options = DecompressionOptions {
+        original_range: args.range,
+        threads: args.threads,
+        stream_selection: requested_selection,
+        ..DecompressionOptions::default()
+    };
+    let mut records = decompress_aligned_iter(open_archive(&args.archive)?, &options)?;
+    let layout = records.layout();
+    let index_streams = records.index_streams();
+    let selection = requested_selection.unwrap_or(StreamSelection {
+        biological: [true, layout == AlignmentLayout::PairedEnd],
+        index: [true, index_streams >= 2],
+    });
+    if requested_selection.is_none()
+        && layout == AlignmentLayout::SingleEnd
+        && second_path.is_some()
+    {
+        return Err(Error::InvalidInput(
+            "single-end archive received two output paths".into(),
+        ));
+    }
+    if layout == AlignmentLayout::SingleEnd && selection.biological[1] {
+        return Err(Error::InvalidInput(
+            "R2 is not present in a single-end archive".into(),
+        ));
+    }
+    if index_streams < 2 && selection.index[1] {
+        return Err(Error::InvalidInput(
+            "I2 is not present in this archive".into(),
+        ));
+    }
+    if selection.biological[0] != first_path.is_some()
+        || selection.biological[1] != second_path.is_some()
+    {
+        return Err(Error::InvalidInput(
+            "provide exactly one output path for each selected biological stream".into(),
+        ));
+    }
+    let default_index_selection = requested_selection.is_none();
+    if !default_index_selection
+        && (selection.index[0] != args.index_output_1.is_some()
+            || selection.index[1] != args.index_output_2.is_some())
+    {
+        return Err(Error::InvalidInput(
+            "provide exactly one output path for each selected index stream".into(),
+        ));
+    }
     let index_paths = [args.index_output_1, args.index_output_2]
         .into_iter()
-        .flatten()
-        .map(|path| AtomicPath::new(path, args.force))
+        .take(index_streams)
+        .map(|path| {
+            path.map(|path| AtomicPath::new(path, args.force))
+                .transpose()
+        })
         .collect::<Result<Vec<_>>>()?;
-    let gzip_first = output_is_gzip(&first_path.final_path, args.gzip, args.plain);
+    let gzip_first = first_path
+        .as_ref()
+        .map(|path| output_is_gzip(&path.final_path, args.gzip, args.plain));
     let gzip_second = second_path
         .as_ref()
         .map(|path| output_is_gzip(&path.final_path, args.gzip, args.plain));
     let gzip_index = index_paths
         .iter()
-        .map(|path| output_is_gzip(&path.final_path, args.gzip, args.plain))
+        .map(|path| {
+            path.as_ref()
+                .map(|path| output_is_gzip(&path.final_path, args.gzip, args.plain))
+        })
         .collect::<Vec<_>>();
     let mut index_writers = Vec::with_capacity(index_paths.len());
     for (path, gzip) in index_paths.iter().zip(&gzip_index) {
-        index_writers.push(Some(RecordWriter::create(
-            path.partial(),
-            *gzip,
-            args.gzip_level,
-        )?));
+        index_writers.push(
+            path.as_ref()
+                .zip(*gzip)
+                .map(|(path, gzip)| RecordWriter::create(path.partial(), gzip, args.gzip_level))
+                .transpose()?,
+        );
     }
     let mut sink = OutputSink {
-        first: Some(RecordWriter::create(
-            first_path.partial(),
-            gzip_first,
-            args.gzip_level,
-        )?),
+        first: first_path
+            .as_ref()
+            .zip(gzip_first)
+            .map(|(path, gzip)| RecordWriter::create(path.partial(), gzip, args.gzip_level))
+            .transpose()?,
         second: second_path
             .as_ref()
             .zip(gzip_second)
@@ -1036,37 +1100,8 @@ fn decompress_command(args: DecompressArgs) -> Result<()> {
             .transpose()?,
         index: index_writers,
         format: args.format.into(),
+        selection,
     };
-    let options = DecompressionOptions {
-        original_range: args.range,
-        threads: args.threads,
-        best_effort: args.best_effort,
-        ..DecompressionOptions::default()
-    };
-    let mut records = decompress_aligned_iter(open_archive(&args.archive)?, &options)?;
-    let index_streams = records.index_streams();
-    if index_streams != sink.index.len() {
-        return Err(Error::InvalidInput(format!(
-            "archive declares {index_streams} index streams but {} index output paths were provided",
-            sink.index.len()
-        )));
-    }
-    let layout = records.layout();
-    // Check the layout eagerly so empty (zero-record) archives are validated
-    // too; the per-record sink checks never fire for them.
-    match layout {
-        AlignmentLayout::SingleEnd if sink.second.is_some() => {
-            return Err(Error::InvalidInput(
-                "single-end archive received two output paths".into(),
-            ));
-        }
-        AlignmentLayout::PairedEnd if sink.second.is_none() => {
-            return Err(Error::InvalidInput(
-                "paired archive requires a second output path".into(),
-            ));
-        }
-        _ => {}
-    }
     let total_chunks = records.total_chunks();
     let progress = decompression_progress(total_chunks);
     if progress.is_hidden() {
@@ -1089,27 +1124,48 @@ fn decompress_command(args: DecompressArgs) -> Result<()> {
         );
     }
     progress.finish_and_clear();
-    first_path.commit()?;
+    if let Some(path) = first_path {
+        path.commit()?;
+    }
     if let Some(second_path) = second_path {
         second_path.commit()?;
     }
-    for index_path in index_paths {
+    for index_path in index_paths.into_iter().flatten() {
         index_path.commit()?;
-    }
-    if records.skipped_chunks() > 0 {
-        eprintln!(
-            "best-effort recovery: skipped {} corrupt chunks (about {} records lost)",
-            records.skipped_chunks(),
-            records.skipped_records()
-        );
-        return Err(Error::Checksum(format!(
-            "recovered {} records from undamaged chunks; {} chunks failed their checksums",
-            record_count,
-            records.skipped_chunks()
-        )));
     }
     eprintln!("decompressed {} records ({:?})", record_count, layout);
     Ok(())
+}
+
+fn parse_stream_selection(streams: Option<&[String]>) -> Result<Option<StreamSelection>> {
+    let Some(streams) = streams else {
+        return Ok(None);
+    };
+    let mut selection = StreamSelection {
+        biological: [false, false],
+        index: [false, false],
+    };
+    for stream in streams {
+        match stream.to_ascii_uppercase().as_str() {
+            "R1" => selection.biological[0] = true,
+            "R2" => selection.biological[1] = true,
+            "I1" => selection.index[0] = true,
+            "I2" => selection.index[1] = true,
+            other => {
+                return Err(Error::InvalidInput(format!(
+                    "unknown stream {other}; expected R1, R2, I1, or I2"
+                )))
+            }
+        }
+    }
+    if !selection.biological.iter().any(|&selected| selected)
+        && !selection.index.iter().any(|&selected| selected)
+    {
+        return Err(Error::InvalidInput(
+            "--streams must select at least one stream".into(),
+        ));
+    }
+    Ok(Some(selection))
 }
 
 fn verify_command(args: VerifyArgs) -> Result<()> {

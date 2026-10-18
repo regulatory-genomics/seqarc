@@ -47,8 +47,6 @@
     clippy::upper_case_acronyms
 )]
 
-#[path = "minibwa/qsufsort.rs"]
-pub mod qsufsort;
 pub mod align;
 pub mod bwt;
 pub mod bwtgen;
@@ -66,6 +64,8 @@ pub mod mapped_u64;
 pub mod mbpriv;
 pub mod options;
 pub mod pe;
+#[path = "minibwa/qsufsort.rs"]
+pub mod qsufsort;
 pub mod s2n_lite;
 pub mod seed;
 
@@ -291,10 +291,7 @@ fn load_container(path: impl AsRef<Path>) -> Result<Index> {
         }
         bwt::mb_bwt_cache(&mut bwt, 10);
         Ok(Index {
-            inner: map_algo::MapIndex {
-                l2b,
-                bwt,
-            },
+            inner: map_algo::MapIndex { l2b, bwt },
         })
     }
     #[cfg(not(all(unix, not(target_arch = "wasm32"), target_endian = "little")))]
@@ -307,11 +304,7 @@ fn load_container(path: impl AsRef<Path>) -> Result<Index> {
 }
 
 #[cfg(all(unix, not(target_arch = "wasm32"), target_endian = "little"))]
-fn parse_l2b(
-    map: Arc<mapped_u64::UnixMmap>,
-    base: usize,
-    length: usize,
-) -> Result<l2bit::L2b> {
+fn parse_l2b(map: Arc<mapped_u64::UnixMmap>, base: usize, length: usize) -> Result<l2bit::L2b> {
     let bytes = map.as_bytes();
     let section = &bytes[base..base + length];
     if section.len() < 64 || &section[..4] != b"L2B\x01" {
@@ -391,11 +384,7 @@ fn parse_l2b(
 }
 
 #[cfg(all(unix, not(target_arch = "wasm32"), target_endian = "little"))]
-fn parse_mbw(
-    map: Arc<mapped_u64::UnixMmap>,
-    base: usize,
-    length: usize,
-) -> Result<bwt::Bwt> {
+fn parse_mbw(map: Arc<mapped_u64::UnixMmap>, base: usize, length: usize) -> Result<bwt::Bwt> {
     let bytes = map.as_bytes();
     let section = &bytes[base..base + length];
     if section.len() < 56 || &section[..4] != b"MBW\x02" {
@@ -418,9 +407,8 @@ fn parse_mbw(
     if n_sa_offset + 8 > section.len() {
         return Err(Error("truncated GenBwt data".into()));
     }
-    bwt.data =
-        mapped_u64::mapped_u64_slice(Arc::clone(&map), base + 48, bwt.data_len as usize)
-            .ok_or_else(|| Error("invalid GenBwt data range".into()))?;
+    bwt.data = mapped_u64::mapped_u64_slice(Arc::clone(&map), base + 48, bwt.data_len as usize)
+        .ok_or_else(|| Error("invalid GenBwt data range".into()))?;
     bwt.n_sa = read_u64_at(section, n_sa_offset)?;
     if bwt.sa_bit != u32::MAX && bwt.n_sa != 0 {
         let step = 1u64
@@ -446,11 +434,7 @@ fn parse_mbw(
     Ok(bwt)
 }
 
-fn read_intervals(
-    section: &[u8],
-    offset: &mut usize,
-    count: u64,
-) -> Result<Vec<l2bit::L2bIntv>> {
+fn read_intervals(section: &[u8], offset: &mut usize, count: u64) -> Result<Vec<l2bit::L2bIntv>> {
     let mut intervals = Vec::with_capacity(count as usize);
     for _ in 0..count {
         let st = read_u64_at(section, *offset)?;
@@ -547,7 +531,6 @@ impl Opts {
         options::mb_opt_init(&mut inner);
         Self { inner }
     }
-
 }
 
 impl Default for Opts {

@@ -1,8 +1,7 @@
 #![allow(unused_variables, unused_mut)]
 
 use crate::minibwa::ksw2::{
-    Ksw2Scratch,
-    ksw_apply_zdrop, ksw_backtrack, KswExtz, ksw_reset_extz, KSW_EZ_APPROX_DROP,
+    ksw_apply_zdrop, ksw_backtrack, ksw_reset_extz, Ksw2Scratch, KswExtz, KSW_EZ_APPROX_DROP,
     KSW_EZ_APPROX_MAX, KSW_EZ_EXTZ_ONLY, KSW_EZ_GENERIC_SC, KSW_EZ_REV_CIGAR, KSW_EZ_RIGHT,
     KSW_EZ_SCORE_ONLY, KSW_NEG_INF,
 };
@@ -170,7 +169,7 @@ unsafe fn max_epi8_native(
 ///
 /// Original C global function `ksw_extz2_sse` from `minibwa/ksw2_extz2_sse.c:16`.
 pub(crate) fn ksw_extz2_sse(
-         scratch: &mut Ksw2Scratch,
+    scratch: &mut Ksw2Scratch,
     qlen: i32,
     query: &[u8],
     tlen: i32,
@@ -224,16 +223,22 @@ pub(crate) fn ksw_extz2_sse(
     let mut v = crate::minibwa::NoDropVec::new(take_u8(&mut scratch.v, n_vec_bytes.max(1), 0));
     let mut x = crate::minibwa::NoDropVec::new(take_u8(&mut scratch.x, n_vec_bytes.max(1), 0));
     let mut y = crate::minibwa::NoDropVec::new(take_u8(&mut scratch.y, n_vec_bytes.max(1), 0));
-    let mut s = crate::minibwa::NoDropVec::new(take_u8(&mut scratch.s, (n_vec_bytes + 16).max(1), 0));
-    let mut qr = crate::minibwa::NoDropVec::new(take_u8(&mut scratch.qr, ((qlen_ + 1) * 16).max(1), 0));
-    let mut sf = crate::minibwa::NoDropVec::new(take_u8(&mut scratch.sf, (n_vec_bytes + 16).max(1), 0));
+    let mut s =
+        crate::minibwa::NoDropVec::new(take_u8(&mut scratch.s, (n_vec_bytes + 16).max(1), 0));
+    let mut qr =
+        crate::minibwa::NoDropVec::new(take_u8(&mut scratch.qr, ((qlen_ + 1) * 16).max(1), 0));
+    let mut sf =
+        crate::minibwa::NoDropVec::new(take_u8(&mut scratch.sf, (n_vec_bytes + 16).max(1), 0));
     let mut h = if approx_max {
         crate::minibwa::NoDropVec::new(take_i32(&mut scratch.h, 0, KSW_NEG_INF))
     } else {
         crate::minibwa::NoDropVec::new(take_i32(&mut scratch.h, n_vec_bytes.max(1), KSW_NEG_INF))
     };
     let mut p = if with_cigar {
-        crate::minibwa::NoDropVec::new(take_u8_uninit(&mut scratch.p, (qlen + tlen - 1) * n_col_ * 16))
+        crate::minibwa::NoDropVec::new(take_u8_uninit(
+            &mut scratch.p,
+            (qlen + tlen - 1) * n_col_ * 16,
+        ))
     } else {
         crate::minibwa::NoDropVec::new(take_u8(&mut scratch.p, 0, 0))
     };
@@ -712,7 +717,8 @@ pub(crate) fn ksw_extz2_sse(
     if with_cigar {
         let rev_cigar = ((flag & KSW_EZ_REV_CIGAR) != 0) as i32;
         if ez.zdropped == 0 && (flag & KSW_EZ_EXTZ_ONLY) == 0 {
-            ksw_backtrack(1,
+            ksw_backtrack(
+                1,
                 rev_cigar,
                 0,
                 &p,
@@ -727,7 +733,8 @@ pub(crate) fn ksw_extz2_sse(
             );
         } else if (flag & KSW_EZ_EXTZ_ONLY) != 0 && ez.mqe + end_bonus > ez.max as i32 {
             ez.reach_end = 1;
-            ksw_backtrack(1,
+            ksw_backtrack(
+                1,
                 rev_cigar,
                 0,
                 &p,
@@ -741,7 +748,8 @@ pub(crate) fn ksw_extz2_sse(
                 &mut ez.cigar,
             );
         } else if ez.max_t >= 0 && ez.max_q >= 0 {
-            ksw_backtrack(1,
+            ksw_backtrack(
+                1,
                 rev_cigar,
                 0,
                 &p,
@@ -784,7 +792,9 @@ mod tests {
             -1, -1,
         ];
         let mut ez = KswExtz::default();
-        ksw_extz2_sse(&mut Ksw2Scratch::default(), 4,
+        ksw_extz2_sse(
+            &mut Ksw2Scratch::default(),
+            4,
             &[0, 1, 2, 3],
             4,
             &[0, 1, 2, 3],
@@ -810,7 +820,9 @@ mod tests {
             -1, -1,
         ];
         let mut ez = KswExtz::default();
-        ksw_extz2_sse(&mut Ksw2Scratch::default(), 3,
+        ksw_extz2_sse(
+            &mut Ksw2Scratch::default(),
+            3,
             &[0, 1, 2],
             4,
             &[0, 1, 2, 3],
@@ -837,7 +849,9 @@ mod tests {
         let query = [0, 4, 0];
         let target = [0, 4, 0];
         let mut ez = KswExtz::default();
-        ksw_extz2_sse(&mut Ksw2Scratch::default(), 3,
+        ksw_extz2_sse(
+            &mut Ksw2Scratch::default(),
+            3,
             &query,
             3,
             &target,
@@ -853,7 +867,9 @@ mod tests {
         );
         assert_eq!(ez.score, 3);
 
-        ksw_extz2_sse(&mut Ksw2Scratch::default(), 3,
+        ksw_extz2_sse(
+            &mut Ksw2Scratch::default(),
+            3,
             &query,
             3,
             &target,
@@ -885,7 +901,9 @@ mod tests {
             1, 2, 3, 0, 1, 2, 3, 0,
         ];
         let mut ez = KswExtz::default();
-        ksw_extz2_sse(&mut Ksw2Scratch::default(), query.len() as i32,
+        ksw_extz2_sse(
+            &mut Ksw2Scratch::default(),
+            query.len() as i32,
             &query,
             target.len() as i32,
             &target,
@@ -919,7 +937,9 @@ mod tests {
         let query = [0, 0, 0, 0, 0, 0, 0, 0];
         let target = [0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1];
         let mut ez = KswExtz::default();
-        ksw_extz2_sse(&mut Ksw2Scratch::default(), query.len() as i32,
+        ksw_extz2_sse(
+            &mut Ksw2Scratch::default(),
+            query.len() as i32,
             &query,
             target.len() as i32,
             &target,
@@ -946,7 +966,9 @@ mod tests {
         let query = [0, 0, 0, 0, 0, 0, 0, 0];
         let target = [0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1];
         let mut ez = KswExtz::default();
-        ksw_extz2_sse(&mut Ksw2Scratch::default(), query.len() as i32,
+        ksw_extz2_sse(
+            &mut Ksw2Scratch::default(),
+            query.len() as i32,
             &query,
             target.len() as i32,
             &target,
@@ -972,7 +994,9 @@ mod tests {
             -1, -1, -1, -1, -1,
         ];
         let mut ez = KswExtz::default();
-        ksw_extz2_sse(&mut Ksw2Scratch::default(), 4,
+        ksw_extz2_sse(
+            &mut Ksw2Scratch::default(),
+            4,
             &[0, 1, 2, 3],
             4,
             &[0, 1, 2, 3],
@@ -998,7 +1022,9 @@ mod tests {
         let query = [0, 0];
         let target = [0, 0, 0, 0];
         let mut ez = KswExtz::default();
-        ksw_extz2_sse(&mut Ksw2Scratch::default(), query.len() as i32,
+        ksw_extz2_sse(
+            &mut Ksw2Scratch::default(),
+            query.len() as i32,
             &query,
             target.len() as i32,
             &target,

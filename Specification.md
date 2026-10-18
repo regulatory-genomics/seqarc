@@ -21,7 +21,8 @@ the aligned single-end and paired-end compression APIs.
   group first, with bit 7 set when another byte follows.
 - Zstandard frames use the compression level selected by the encoder. The level
   is not stored in the archive and is not needed for decompression.
-- Version 0.28 is the only supported aligned archive version.
+- Version 0.30 is the only supported aligned archive version. A valid archive
+  TOC and footer are required for decompression.
 
 ## Top-Level Layout
 
@@ -78,12 +79,11 @@ Identifier mode values are:
 | Value | Mode | Meaning |
 |---:|---|---|
 | 0 | None | No identifiers are stored |
-| 1 | Independent | Each identifier stream is stored independently |
-| 2 | Identical mates | Only mate 1 is stored; mate 2 is identical |
-| 3 | Slash mates | A shared stem is stored; `/1` and `/2` are restored |
+| 1 | Shared | One identifier is stored per logical record and reused for all biological mates |
+| 2 | Slash mates | A shared stem is stored; `/1` and `/2` are restored |
 
 The identifier mode is selected for the complete archive, not independently
-for each chunk. Single-end archives permit only `None` and `Independent`.
+for each chunk. Single-end archives permit only `None` and `Shared`.
 
 The stream count is derived from bit 2:
 
@@ -230,18 +230,19 @@ is not part of the identifier. The archive stores and reconstructs the resulting
 identifier bytes exactly; discarded identifier bytes and the preprocessing
 parameters are not stored and cannot be recovered during decompression.
 
-The raw identifier section contains one length-delimited block per biological
-stream. Index-read identifiers are stored separately, as record-section
-subsections:
+The raw identifier section contains one length-delimited shared block. Paired
+archives append a zero-length mate-2 block for framing compatibility. Index-read
+identifiers are stored separately, as record-section subsections:
 
 ```text
-repeat biological_stream_count times:
-    u64 block_length
-    u8  block[block_length]
+u64 shared_block_length
+u8  shared_block[shared_block_length]
+if paired-end:
+    u64 mate_2_block_length   // must be zero
 ```
 
-For paired `Identical mates` or `Slash mates` mode, the second block is present
-with zero length.
+For paired archives, the second block is present with zero length. It is a
+framing marker; the identifier is shared by both biological mates.
 
 Identifiers inside a non-empty block are encoded in logical-record order. For each
 identifier:
@@ -256,7 +257,8 @@ The previous identifier is initially empty. The common prefix must not exceed
 the previous identifier length.
 
 For slash-mate mode, the encoder removes the final `/1` or `/2` before prefix
-encoding. The decoder appends `/1` to mate 1 and `/2` to mate 2.
+encoding. The decoder appends `/1` to mate 1 and `/2` to mate 2. For shared
+mode, the decoded identifier is emitted for both biological mates.
 
 ## Quality Section
 
@@ -430,10 +432,8 @@ corruption to individual chunks and enables:
 - `info`: a header-level summary (version, layout, options, chunk and record
   counts read from chunk headers) that skips chunk payloads by seeking and
   therefore performs no checksum verification;
-- best-effort decompression: when enabled, chunks that fail their checksum are
-  skipped and records are recovered from all undamaged chunks; the operation
-  reports the skipped chunk count and estimated lost records, and exits with
-  an error.
+- `decompress`: seeks through the TOC and does not compute or validate chunk
+  CRCs; use `verify` or `validate` for integrity checking.
 
 Beyond the preamble and per-chunk checksums, decoders rely on:
 
@@ -449,6 +449,17 @@ Beyond the preamble and per-chunk checksums, decoders rely on:
 
 Writers should reject values that cannot fit their specified integer widths.
 Readers must use checked arithmetic when combining stored lengths and offsets.
+
+### Archive TOC
+
+Version 0.30 archives end with a TOC followed by a fixed-size footer. The
+footer stores the TOC offset and length and is identified by `SEQA-T30`. Each
+TOC entry stores the first logical record, record count, absolute chunk offset,
+and complete chunk length. Decompression uses these entries to seek directly
+to chunks, including for logical-record ranges.
+
+The footer has its own CRC32C, which is checked before decompression. Chunk
+CRCs remain the responsibility of `verify` and `validate`.
 
 ## Reconstruction Guarantees
 

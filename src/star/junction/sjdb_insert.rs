@@ -386,7 +386,10 @@ fn sjdb_bounds_err(pj: &PreparedJunction, overhang: usize, reason: &str) -> Erro
 /// `stored_start  stored_end  motif  shift_left  shift_right  strand\n`.
 ///
 /// `junctions` must already be in STAR's final sorted/deduped order.
-pub fn sjdb_info_bytes(junctions: &[PreparedJunction], sjdb_overhang: u32) -> Result<Vec<u8>, Error> {
+pub fn sjdb_info_bytes(
+    junctions: &[PreparedJunction],
+    sjdb_overhang: u32,
+) -> Result<Vec<u8>, Error> {
     let mut buf = Vec::new();
     writeln!(buf, "{}\t{}", junctions.len(), sjdb_overhang)?;
     for pj in junctions {
@@ -416,7 +419,6 @@ mod tests {
         let mut seq = forward;
         seq.extend(std::iter::repeat_n(5u8, n));
         Genome {
-
             sequence: seq.into(),
             n_genome: n as u64,
             n_genome_real: n as u64,
@@ -893,5 +895,4 @@ mod tests {
             decode_gsj_hit(n_genome_real + 19, 3, n_genome_real, overhang, &junctions).is_empty()
         );
     }
-
 }

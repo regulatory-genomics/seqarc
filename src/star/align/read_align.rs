@@ -47,7 +47,6 @@ pub type AlignReadResult = (
     Option<UnmappedReason>,
 );
 
-
 /// Align a read to the genome.
 ///
 /// # Algorithm
@@ -457,9 +456,7 @@ pub fn align_read(
     // Uses the best post-dedup transcript as the primary segment and searches all raw transcripts
     // (pre-dedup, from all clusters) for the best complementary partner.
     // (Vendored port: rewritten let-chains — edition 2021.)
-    if params.chim_segment_min > 0
-        && !all_raw_transcripts.is_empty()
-    {
+    if params.chim_segment_min > 0 && !all_raw_transcripts.is_empty() {
         if let Some(tr_best) = transcripts.first() {
             use crate::star::chimeric::detect_chimeric_old;
             let chims = detect_chimeric_old(
@@ -476,13 +473,13 @@ pub fn align_read(
 
     // Step 3c: Soft-clip re-mapping (Phase 12.2) — try to align soft-clipped bases when
     // detect_chimeric_old found no chimeric partner in the existing transcript pool.
-    if params.chim_segment_min > 0
-        && chimeric_alignments.is_empty()
-    {
+    if params.chim_segment_min > 0 && chimeric_alignments.is_empty() {
         if let Some(tr_best) = transcripts.first() {
             use crate::star::chimeric::ChimericDetector;
             let detector = ChimericDetector::new(params);
-            if let Some(chim) = detector.detect_from_soft_clips(tr_best, read_seq, read_name, index)? {
+            if let Some(chim) =
+                detector.detect_from_soft_clips(tr_best, read_seq, read_name, index)?
+            {
                 chimeric_alignments.push(chim);
             }
         }
@@ -613,7 +610,6 @@ mod tests {
         }
 
         let genome = Genome {
-
             sequence: sequence.into(),
             n_genome,
             n_genome_real: n_genome,

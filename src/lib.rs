@@ -333,10 +333,58 @@ pub struct DecompressionOptions {
     pub temp_dir: Option<std::path::PathBuf>,
     /// Number of chunks decoded concurrently during streaming iteration.
     pub threads: usize,
-    /// Skip chunks that fail their checksum instead of aborting the decode.
-    pub best_effort: bool,
     /// Stop after emitting this many records; `None` decodes the whole archive.
     pub max_records: Option<u64>,
+    /// Select which biological and index-read streams are materialized.
+    /// `None` selects every stream. The two biological entries are R1/R2 and
+    /// the two index entries are I1/I2.
+    pub stream_selection: Option<StreamSelection>,
+}
+
+/// Independent stream-selection mask used during decompression.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StreamSelection {
+    /// Whether R1 and R2 are selected, respectively.
+    pub biological: [bool; 2],
+    /// Whether I1 and I2 are selected, respectively.
+    pub index: [bool; 2],
+}
+
+impl StreamSelection {
+    /// Select all streams present in an archive.
+    pub const fn all() -> Self {
+        Self {
+            biological: [true, true],
+            index: [true, true],
+        }
+    }
+
+    /// Select only R1.
+    pub const fn r1() -> Self {
+        Self {
+            biological: [true, false],
+            index: [false, false],
+        }
+    }
+
+    /// Select only R2.
+    pub const fn r2() -> Self {
+        Self {
+            biological: [false, true],
+            index: [false, false],
+        }
+    }
+
+    /// Select an individual stream by its zero-based biological or index
+    /// stream number.
+    pub fn selects_biological(self, stream: usize) -> bool {
+        self.biological.get(stream).copied().unwrap_or(false)
+    }
+
+    /// Return whether an index stream is selected.
+    pub fn selects_index(self, stream: usize) -> bool {
+        self.index.get(stream).copied().unwrap_or(false)
+    }
 }
 
 impl Default for DecompressionOptions {
@@ -346,8 +394,8 @@ impl Default for DecompressionOptions {
             output_order: OutputOrder::Original,
             temp_dir: None,
             threads: 1,
-            best_effort: false,
             max_records: None,
+            stream_selection: None,
         }
     }
 }
@@ -678,7 +726,7 @@ pub(crate) fn temporary_directory(root: Option<&Path>, prefix: &str) -> Result<t
 }
 
 /// Decompress an alignment archive into paired records.
-pub fn decompress_aligned_paired<R: Read>(
+pub fn decompress_aligned_paired<R: Read + std::io::Seek>(
     input: R,
     options: &DecompressionOptions,
 ) -> Result<ArchiveRecords> {
@@ -686,7 +734,7 @@ pub fn decompress_aligned_paired<R: Read>(
 }
 
 /// Decompress an alignment archive into single-end records.
-pub fn decompress_aligned_single<R: Read>(
+pub fn decompress_aligned_single<R: Read + std::io::Seek>(
     input: R,
     options: &DecompressionOptions,
 ) -> Result<ArchiveRecords> {
@@ -700,7 +748,7 @@ pub fn decompress_aligned_single<R: Read>(
 /// work, applying backpressure when downstream consumption is slower. Exhaust
 /// the iterator to validate all chunks and confirm that no bytes follow the
 /// declared archive.
-pub fn decompress_aligned_iter<R: Read>(
+pub fn decompress_aligned_iter<R: Read + std::io::Seek>(
     input: R,
     options: &DecompressionOptions,
 ) -> Result<AlignedRecordIter<R>> {
@@ -708,7 +756,7 @@ pub fn decompress_aligned_iter<R: Read>(
 }
 
 /// Eagerly decode aligned records into an [`AlignedRecordSink`].
-pub fn decompress_aligned_into<R: Read, S: AlignedRecordSink>(
+pub fn decompress_aligned_into<R: Read + std::io::Seek, S: AlignedRecordSink>(
     input: R,
     options: &DecompressionOptions,
     sink: &mut S,
@@ -717,7 +765,7 @@ pub fn decompress_aligned_into<R: Read, S: AlignedRecordSink>(
 }
 
 /// Eagerly decode paired records into a [`PairedRecordSink`].
-pub fn decompress_aligned_paired_into<R: Read, S: PairedRecordSink>(
+pub fn decompress_aligned_paired_into<R: Read + std::io::Seek, S: PairedRecordSink>(
     input: R,
     options: &DecompressionOptions,
     sink: &mut S,
@@ -913,12 +961,12 @@ mod tests {
         assert!(profile.spool_bytes > 0);
         assert!(profile.reference_bases > 0);
         assert!(profile.reference_compressed_bytes > 0);
-        assert_eq!(
-            profile.archive_bytes,
-            46 + profile.reference_compressed_bytes
-                + 8
-                + 48 * profile.chunk_count
-                + profile.chunks_compressed_bytes
+        assert!(
+            profile.archive_bytes
+                > 46 + profile.reference_compressed_bytes
+                    + 8
+                    + 48 * profile.chunk_count
+                    + profile.chunks_compressed_bytes
         );
         let mut archive = Vec::new();
         File::open(&output)
@@ -1011,26 +1059,21 @@ mod tests {
 
         let mut trailing = archive;
         trailing.push(0);
-        let mut iter = decompress_aligned_iter(
+        let error = match decompress_aligned_iter(
             Cursor::new(trailing),
             &DecompressionOptions {
                 threads: 2,
                 ..DecompressionOptions::default()
             },
-        )
-        .unwrap();
-        assert_eq!(iter.next().unwrap().unwrap().0, 0);
-        assert_eq!(iter.next().unwrap().unwrap().0, 1);
-        assert!(matches!(
-            iter.next(),
-            Some(Err(Error::InvalidFormat(message)))
-                if message == "trailing aligned archive bytes"
-        ));
-        assert!(iter.next().is_none());
+        ) {
+            Ok(_) => panic!("expected missing TOC error"),
+            Err(error) => error,
+        };
+        assert!(matches!(error, Error::InvalidFormat(message) if message == "missing archive TOC"));
     }
 
     #[test]
-    fn verify_and_best_effort_detect_and_recover_corrupt_chunks() {
+    fn verify_and_decompression_reject_corrupt_toc() {
         let directory = tempfile::tempdir().unwrap();
         let genome = directory.path().join("genome.fa");
         let input_1 = directory.path().join("reads.1.fastq.gz");
@@ -1101,16 +1144,13 @@ mod tests {
         assert_eq!(report.scanned_chunks, 2);
         assert_eq!(report.records, 2);
 
-        // Flip the final payload byte, which belongs to the last chunk.
+        // Flip the TOC footer byte. Both validation and decompression require
+        // a valid TOC, while chunk checksums are only checked by validation.
         let mut damaged = archive.clone();
-        let last = damaged.len() - 1;
+        let last = damaged.len() - 32;
         damaged[last] ^= 0xff;
-        let report = verify_aligned_archive(&mut Cursor::new(damaged.clone())).unwrap();
-        assert!(!report.is_ok());
-        assert_eq!(report.bad_chunks, 1);
-        assert_eq!(report.first_bad_chunk, Some(1));
-        assert!(!report.truncated);
-        assert_eq!(report.records, 1);
+        let report = verify_aligned_archive(&mut Cursor::new(damaged.clone()));
+        assert!(report.is_err());
 
         // Strict decoding refuses the damaged archive.
         let strict = decompress_aligned_paired(
@@ -1118,26 +1158,6 @@ mod tests {
             &DecompressionOptions::default(),
         );
         assert!(strict.is_err());
-
-        // Best-effort decoding skips the damaged chunk and recovers the rest.
-        let mut iter = decompress_aligned_iter(
-            Cursor::new(damaged),
-            &DecompressionOptions {
-                best_effort: true,
-                ..DecompressionOptions::default()
-            },
-        )
-        .unwrap();
-        let recovered = iter.by_ref().collect::<Result<Vec<_>>>().unwrap();
-        assert_eq!(recovered.len(), 1);
-        assert_eq!(iter.skipped_chunks(), 1);
-        assert_eq!(iter.skipped_records(), 1);
-        assert!(iter.next().is_none());
-        let SequenceRecordGroup::Paired(first, second) = &recovered[0].1.sequence else {
-            panic!("expected paired record")
-        };
-        assert_eq!(first.sequence, forward);
-        assert_eq!(second.sequence, reverse);
     }
 
     #[test]

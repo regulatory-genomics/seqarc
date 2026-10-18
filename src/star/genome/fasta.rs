@@ -184,11 +184,9 @@ mod tests {
 
         let result = parse_fasta_files(&[file.path()]);
         assert!(result.is_err());
-        assert!(
-            result
-                .unwrap_err()
-                .to_string()
-                .contains("sequence data before first header")
-        );
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("sequence data before first header"));
     }
 }

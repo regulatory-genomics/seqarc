@@ -72,7 +72,6 @@ pub(crate) struct Ksw2Scratch {
     pub off_end: Vec<i32>,
 }
 
-
 /// Original C static function `ksw_push_cigar` from `minibwa/ksw2.h:124`.
 pub(crate) fn ksw_push_cigar(
     n_cigar: &mut i32,
@@ -280,7 +279,8 @@ mod tests {
         let mut m = 0;
         let mut n = 0;
         let mut cigar = Vec::new();
-        ksw_backtrack(0,
+        ksw_backtrack(
+            0,
             0,
             0,
             &p,
@@ -297,7 +297,8 @@ mod tests {
         assert_eq!(cigar[..n as usize], [2 << 4 | KSW_CIGAR_MATCH]);
 
         let p = [1u8, 0, 0, 0];
-        ksw_backtrack(0,
+        ksw_backtrack(
+            0,
             0,
             5,
             &p,

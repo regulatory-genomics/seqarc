@@ -15,7 +15,7 @@ mod detect;
 mod score;
 mod segment;
 
-pub use detect::{ChimericDetector, detect_chimeric_old};
+pub use detect::{detect_chimeric_old, ChimericDetector};
 pub use segment::ChimericAlignment;
 
 #[cfg(test)]

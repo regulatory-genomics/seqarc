@@ -1,15 +1,15 @@
-use crate::{temporary_directory, Error, GenomeIndexBuildOptions, Result};
-use memmap2::{Mmap, MmapOptions};
 use crate::star::error::Error as StarError;
 use crate::star::genome::{Genome, GenomeSeq};
-use crate::star::index::SectionSink;
 use crate::star::index::packed_array::PackedArray;
 use crate::star::index::sa_index::SaIndex;
 use crate::star::index::suffix_array::SuffixArray;
 use crate::star::index::GenomeIndex;
+use crate::star::index::SectionSink;
 use crate::star::junction::sjdb_insert::PreparedJunction;
 use crate::star::junction::SpliceJunctionDb;
 use crate::star::params::Parameters;
+use crate::{temporary_directory, Error, GenomeIndexBuildOptions, Result};
+use memmap2::{Mmap, MmapOptions};
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -180,8 +180,13 @@ impl SectionSink for ContainerSink {
                 .ok_or_else(|| StarError::Index("star index size overflow".into()))?,
             MMAP_ALIGNMENT,
         );
-        self.entries
-            .push((name.to_owned(), Section { offset, length: data.len() as u64 }));
+        self.entries.push((
+            name.to_owned(),
+            Section {
+                offset,
+                length: data.len() as u64,
+            },
+        ));
         Ok(())
     }
 
@@ -199,7 +204,8 @@ impl SectionSink for ContainerSink {
                 .ok_or_else(|| StarError::Index("star index size overflow".into()))?,
             MMAP_ALIGNMENT,
         );
-        self.entries.push((name.to_owned(), Section { offset, length }));
+        self.entries
+            .push((name.to_owned(), Section { offset, length }));
         Ok(())
     }
 
@@ -245,9 +251,7 @@ impl ContainerSink {
             self.file
                 .write_all(&section.length.to_le_bytes())
                 .map_err(container_io)?;
-            self.file
-                .write_all(name.as_bytes())
-                .map_err(container_io)?;
+            self.file.write_all(name.as_bytes()).map_err(container_io)?;
         }
         self.file.flush().map_err(container_io)?;
         self.file.sync_all().map_err(container_io)?;
@@ -327,9 +331,7 @@ pub(crate) fn load(path: impl AsRef<Path>) -> Result<StarIndex> {
         .checked_add(8u64.saturating_mul(u64::from(nbases) + 1))
         .ok_or_else(|| Error::InvalidFormat("star SAindex header overflow".into()))?;
     if header_len > sai_section.length {
-        return Err(Error::InvalidFormat(
-            "truncated star SAindex header".into(),
-        ));
+        return Err(Error::InvalidFormat("truncated star SAindex header".into()));
     }
     let header = read_section_prefix(
         &mut file,
@@ -463,9 +465,7 @@ fn read_sections(file: &mut File) -> Result<BTreeMap<String, Section>> {
             ));
         }
         if sections.insert(name, Section { offset, length }).is_some() {
-            return Err(Error::InvalidFormat(
-                "duplicate star index section".into(),
-            ));
+            return Err(Error::InvalidFormat("duplicate star index section".into()));
         }
     }
     if cursor != toc.len() {
@@ -584,9 +584,7 @@ fn read_section(file: &mut File, section: &Section) -> Result<Vec<u8>> {
 
 fn read_section_prefix(file: &mut File, section: &Section, length: usize) -> Result<Vec<u8>> {
     if length as u64 > section.length {
-        return Err(Error::InvalidFormat(
-            "truncated star index section".into(),
-        ));
+        return Err(Error::InvalidFormat("truncated star index section".into()));
     }
     read_at(file, section.offset, length)
 }
@@ -689,7 +687,11 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let fasta = directory.path().join("genome.fa");
         let gtf = directory.path().join("genes.gtf");
-        std::fs::write(&fasta, [b">chr1\n".as_slice(), &[b'A'; 600], b"\n"].concat()).unwrap();
+        std::fs::write(
+            &fasta,
+            [b">chr1\n".as_slice(), &[b'A'; 600], b"\n"].concat(),
+        )
+        .unwrap();
         std::fs::write(
             &gtf,
             b"chr1\ttest\texon\t1\t60\t.\t+\t.\tgene_id \"g1\"; transcript_id \"t1\";\n\
@@ -710,10 +712,7 @@ chr1\ttest\texon\t301\t360\t.\t+\t.\tgene_id \"g1\"; transcript_id \"t1\";\n",
         let two = directory.path().join("two.seqarc-index");
         build(&fasta, &one, &options).unwrap();
         build(&fasta, &two, &options).unwrap();
-        assert_eq!(
-            std::fs::read(&one).unwrap(),
-            std::fs::read(&two).unwrap(),
-        );
+        assert_eq!(std::fs::read(&one).unwrap(), std::fs::read(&two).unwrap(),);
     }
 
     #[test]

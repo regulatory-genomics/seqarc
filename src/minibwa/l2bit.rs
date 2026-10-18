@@ -725,5 +725,4 @@ mod tests {
         assert_eq!(l2b.ctg[0].name, "ctg\u{1}raw");
         assert_eq!(l2b.ctg[0].comm.as_deref(), Some("comment"));
     }
-
 }

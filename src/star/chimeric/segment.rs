@@ -22,7 +22,6 @@ impl ChimericSegment {
     pub fn meets_min_length(&self, min_len: u32) -> bool {
         self.read_length() >= min_len as usize
     }
-
 }
 
 /// A chimeric alignment consisting of two segments
@@ -53,7 +52,6 @@ impl ChimericAlignment {
     pub fn meets_min_score(&self, min_score: i32) -> bool {
         self.total_score >= min_score
     }
-
 }
 
 #[cfg(test)]
@@ -122,6 +120,4 @@ mod tests {
         assert!(chim.meets_min_score(200));
         assert!(!chim.meets_min_score(201));
     }
-
-
 }

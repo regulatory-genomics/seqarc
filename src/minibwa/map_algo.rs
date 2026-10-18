@@ -1,19 +1,15 @@
 #![allow(unused_variables)]
 
 use crate::minibwa::align::mb_align_skeleton_with_scratch;
+use crate::minibwa::bwt::{mb_sai_v_clear, SeedHitVec};
 use crate::minibwa::bwt::{Bwt, SeedHit};
-use crate::minibwa::bwt::{SeedHitVec, mb_sai_v_clear};
 use crate::minibwa::kommon::KOM_NT4_TABLE;
 use crate::minibwa::l2bit::L2b;
-use crate::minibwa::lchain::{Mb128, Anchor, mb_lchain_dp, radix_sort_mb128x};
-use crate::minibwa::mbpriv::{
-    mb_hash64, mb_hash_str, mb_is_sr_mode,
-};
+use crate::minibwa::lchain::{mb_lchain_dp, radix_sort_mb128x, Anchor, Mb128};
+use crate::minibwa::mbpriv::{mb_hash64, mb_hash_str, mb_is_sr_mode};
 use crate::minibwa::options::{mb_opt_adap, MapOpts, MB_F_NO_ALN, MB_F_PRIMARY5};
 use crate::minibwa::pe::Hit;
-use crate::minibwa::seed::{
-    mb_anchor_sort, AnchorVec, mb_anchor_with_scratch, mb_seed_intv_batch,
-};
+use crate::minibwa::seed::{mb_anchor_sort, mb_anchor_with_scratch, mb_seed_intv_batch, AnchorVec};
 
 pub(crate) const MB_PARENT_UNSET: i32 = -1;
 pub(crate) const MB_PARENT_TMP_PRI: i32 = -2;
@@ -145,7 +141,7 @@ pub(crate) fn mb_cal_high_cov(n: i32, sai: &[SeedHit], max_occ: i32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::minibwa::l2bit::{L2bCtg, L2b};
+    use crate::minibwa::l2bit::{L2b, L2bCtg};
     use crate::minibwa::options::{mb_opt_init, MapOpts};
     use crate::minibwa::pe::Extra;
 
@@ -325,13 +321,7 @@ mod tests {
                 ..Default::default()
             },
         ];
-        mb_set_parent(0.5,
-            10,
-            parent_hits.len() as i32,
-            &mut parent_hits,
-            0,
-            0,
-        );
+        mb_set_parent(0.5, 10, parent_hits.len() as i32, &mut parent_hits, 0, 0);
         assert_eq!(
             parent_hits
                 .iter()
@@ -367,10 +357,9 @@ mod tests {
                 score: 80,
                 hash: 1,
                 p: Some(Box::new(Extra {
-                        dp_max: 90,
-                        ..Default::default()
-                    }),
-                ),
+                    dp_max: 90,
+                    ..Default::default()
+                })),
                 ..Default::default()
             },
             Hit {
@@ -463,7 +452,6 @@ mod tests {
             vec![20, 21, 40]
         );
     }
-
 }
 
 /// Original C global function `mb_gen_hit` from `minibwa/map-algo.c:174`.
@@ -511,14 +499,7 @@ pub(crate) fn mb_gen_hit(
 }
 
 /// Original C global function `mb_split_hit` from `minibwa/map-algo.c:211`.
-pub(crate) fn mb_split_hit(
-    r: &mut Hit,
-    r2: &mut Hit,
-    n: i32,
-    qlen: i32,
-    a: &[Anchor],
-    l2b: &L2b,
-) {
+pub(crate) fn mb_split_hit(r: &mut Hit, r2: &mut Hit, n: i32, qlen: i32, a: &[Anchor], l2b: &L2b) {
     if n <= 0 || n >= r.cnt {
         return;
     }
@@ -1070,7 +1051,8 @@ pub(crate) fn mb_map_sai(
     let chn_pen_gap = opt.chain_gap_scale * 0.01 * opt.min_len as f32;
 
     let mut v = std::mem::take(&mut b.anchor_v);
-    mb_anchor_with_scratch(idx,
+    mb_anchor_with_scratch(
+        idx,
         u,
         qlen as i32,
         opt.max_occ,
@@ -1086,8 +1068,9 @@ pub(crate) fn mb_map_sai(
     let mut w = std::mem::take(&mut b.chain_w);
     w.clear();
     let anchors = std::mem::take(&mut v.a);
-    let mut a =  {
-        mb_lchain_dp(&idx.l2b,
+    let mut a = {
+        mb_lchain_dp(
+            &idx.l2b,
             opt.max_gap,
             opt.max_gap,
             opt.bw,
@@ -1127,8 +1110,9 @@ pub(crate) fn mb_map_sai(
                 .sum::<i64>();
             mb_anchor_sort(&idx.l2b, n_a, &mut a);
             w.clear();
-            a =  {
-                mb_lchain_dp(&idx.l2b,
+            a = {
+                mb_lchain_dp(
+                    &idx.l2b,
                     opt.max_gap,
                     opt.max_gap,
                     opt.bw_long,
@@ -1147,14 +1131,9 @@ pub(crate) fn mb_map_sai(
     }
 
     let mut hit = mb_gen_hit(hash, qlen as i32, &idx.l2b, n_hit, &w, &a);
-    mb_set_parent(opt.mask_level,
-        opt.mask_len,
-        n_hit,
-        &mut hit,
-        sub_diff,
-        0,
-    );
-    mb_select_sub(opt.pri_ratio,
+    mb_set_parent(opt.mask_level, opt.mask_len, n_hit, &mut hit, sub_diff, 0);
+    mb_select_sub(
+        opt.pri_ratio,
         opt.min_len * 2,
         opt.best_n,
         &mut n_hit,
@@ -1162,25 +1141,21 @@ pub(crate) fn mb_map_sai(
     );
 
     if (opt.flag & MB_F_NO_ALN) == 0 {
-            mb_align_skeleton_with_scratch(&mut b.ksw,
-                opt,
-                idx,
-                qlen as i32,
-                &seq,
-                &mut n_hit,
-                &mut hit,
-                &mut a,
-                &mut b.align_tseq,
-                &mut b.align_qseq0,
-            );
-        mb_set_parent(opt.mask_level,
-            opt.mask_len,
-            n_hit,
+        mb_align_skeleton_with_scratch(
+            &mut b.ksw,
+            opt,
+            idx,
+            qlen as i32,
+            &seq,
+            &mut n_hit,
             &mut hit,
-            sub_diff,
-            0,
+            &mut a,
+            &mut b.align_tseq,
+            &mut b.align_qseq0,
         );
-        mb_select_sub(opt.pri_ratio,
+        mb_set_parent(opt.mask_level, opt.mask_len, n_hit, &mut hit, sub_diff, 0);
+        mb_select_sub(
+            opt.pri_ratio,
             opt.min_len * 2,
             opt.best_n,
             &mut n_hit,
@@ -1188,17 +1163,18 @@ pub(crate) fn mb_map_sai(
         );
         mb_set_sam_pri(n_hit, &mut hit, ((opt.flag & MB_F_PRIMARY5) != 0) as i32);
     }
-        for h in hit.iter_mut().take(n_hit as usize) {
-            h.set_frac_high((255.0 * hi_cov as f64 / qlen as f64) as u8);
-        }
-        mb_set_mapq(qlen as i32,
-            n_hit,
-            &mut hit,
-            opt.min_chain_score,
-            opt.a,
-            is_sr,
-            opt.max_sr_len,
-        );
+    for h in hit.iter_mut().take(n_hit as usize) {
+        h.set_frac_high((255.0 * hi_cov as f64 / qlen as f64) as u8);
+    }
+    mb_set_mapq(
+        qlen as i32,
+        n_hit,
+        &mut hit,
+        opt.min_chain_score,
+        opt.a,
+        is_sr,
+        opt.max_sr_len,
+    );
     *n_hit_ = n_hit;
     v.n = 0;
     v.m = a.capacity() as i64;
@@ -1277,7 +1253,8 @@ pub(crate) fn mb_map_batch(
                 .iter()
                 .map(|s| s.as_ptr())
                 .collect::<Vec<_>>();
-            mb_seed_intv_batch(&idx.bwt,
+            mb_seed_intv_batch(
+                &idx.bwt,
                 sb_n,
                 &qlen[sb_st as usize..],
                 &seq4_refs,

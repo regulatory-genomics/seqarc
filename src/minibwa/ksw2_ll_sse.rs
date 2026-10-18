@@ -127,7 +127,10 @@ pub(crate) fn ksw_ll_qinit(size: i32, qlen: i32, query: &[u8], m: i32, mat: &[i8
 /// Original C static function `ksw_le_u8` from `minibwa/ksw2_ll_sse.c:99`.
 pub(crate) fn ksw_le_u8(a: &[u8; 16], b: &[u8; 16]) -> i32 {
     let diff = crate::minibwa::s2n_lite::_mm_subs_epu8(*a, *b);
-    let eq = crate::minibwa::s2n_lite::_mm_cmpeq_epi8(diff, crate::minibwa::s2n_lite::_mm_setzero_si128());
+    let eq = crate::minibwa::s2n_lite::_mm_cmpeq_epi8(
+        diff,
+        crate::minibwa::s2n_lite::_mm_setzero_si128(),
+    );
     (crate::minibwa::s2n_lite::_mm_movemask_epi8(eq) == 0xffff) as i32
 }
 
@@ -481,9 +484,18 @@ pub(crate) fn ksw_le_epi16(a: [u8; 16], b: [u8; 16]) -> i32 {
 /// Original C static function `ksw_max_i16` from `minibwa/ksw2_ll_sse.c:233`.
 pub(crate) fn ksw_max_i16(x: [u8; 16]) -> i32 {
     let mut v = x;
-    v = crate::minibwa::s2n_lite::_mm_max_epi16(v, crate::minibwa::s2n_lite::_mm_srli_si128::<8>(v));
-    v = crate::minibwa::s2n_lite::_mm_max_epi16(v, crate::minibwa::s2n_lite::_mm_srli_si128::<4>(v));
-    v = crate::minibwa::s2n_lite::_mm_max_epi16(v, crate::minibwa::s2n_lite::_mm_srli_si128::<2>(v));
+    v = crate::minibwa::s2n_lite::_mm_max_epi16(
+        v,
+        crate::minibwa::s2n_lite::_mm_srli_si128::<8>(v),
+    );
+    v = crate::minibwa::s2n_lite::_mm_max_epi16(
+        v,
+        crate::minibwa::s2n_lite::_mm_srli_si128::<4>(v),
+    );
+    v = crate::minibwa::s2n_lite::_mm_max_epi16(
+        v,
+        crate::minibwa::s2n_lite::_mm_srli_si128::<2>(v),
+    );
     crate::minibwa::s2n_lite::_mm_extract_epi16::<0>(v) as i16 as i32
 }
 

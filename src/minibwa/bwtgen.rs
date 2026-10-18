@@ -189,7 +189,8 @@ pub(crate) fn generate_dna_occ_count_table(dna_decode_table: &mut [u32]) {
 pub(crate) fn bwt_occ_value_major_size_in_word(num_char: BgInt) -> BgInt {
     let num_of_occ_value = (num_char + OCC_INTERVAL - 1) / OCC_INTERVAL + 1;
     let num_of_occ_interval_per_major = OCC_INTERVAL_MAJOR / OCC_INTERVAL;
-    (num_of_occ_value + num_of_occ_interval_per_major - 1) / num_of_occ_interval_per_major * ALPHABET_SIZE as u64
+    (num_of_occ_value + num_of_occ_interval_per_major - 1) / num_of_occ_interval_per_major
+        * ALPHABET_SIZE as u64
 }
 
 /// Original C static function `bwt_occ_value_minor_size_in_word` from `minibwa/bwtgen.c:140`.
@@ -200,7 +201,8 @@ pub(crate) fn bwt_occ_value_minor_size_in_word(num_char: BgInt) -> BgInt {
 
 /// Original C static function `bwt_resident_size_in_word` from `minibwa/bwtgen.c:147`.
 pub(crate) fn bwt_resident_size_in_word(num_char: BgInt) -> BgInt {
-    let num_char_round_up_to_occ_interval = (num_char + OCC_INTERVAL - 1) / OCC_INTERVAL * OCC_INTERVAL;
+    let num_char_round_up_to_occ_interval =
+        (num_char + OCC_INTERVAL - 1) / OCC_INTERVAL * OCC_INTERVAL;
     (num_char_round_up_to_occ_interval + CHAR_PER_WORD - 1) / CHAR_PER_WORD
 }
 
@@ -437,8 +439,8 @@ pub(crate) fn bwt_inc_put_packed_text_to_rank(
     let packed_mask = ALL_ONE_MASK >> (BITS_IN_WORD - BIT_PER_CHAR);
     let mut rank_index = num_char - 1;
 
-    let mut t =
-        packed_text[last_word as usize] >> (BITS_IN_WORD - num_char_in_last_word as u32 * BIT_PER_CHAR);
+    let mut t = packed_text[last_word as usize]
+        >> (BITS_IN_WORD - num_char_in_last_word as u32 * BIT_PER_CHAR);
     for _ in 0..num_char_in_last_word {
         let c = t & packed_mask;
         cumulative_count[c as usize + 1] += 1;
@@ -512,8 +514,14 @@ mod tests {
         let bwt = bwt_create(1000, None);
         assert_eq!(bwt.text_length, 0);
         assert_eq!(bwt.cumulative_freq, vec![0; 5]);
-        assert_eq!(bwt.occ_major_size_in_word, bwt_occ_value_major_size_in_word(1000));
-        assert_eq!(bwt.occ_value_major.len(), bwt.occ_major_size_in_word as usize);
+        assert_eq!(
+            bwt.occ_major_size_in_word,
+            bwt_occ_value_major_size_in_word(1000)
+        );
+        assert_eq!(
+            bwt.occ_value_major.len(),
+            bwt.occ_major_size_in_word as usize
+        );
         assert_eq!(bwt.decode_table[0x1b1b], 0x02020202);
 
         let mut inc = bwt_inc_create(1000, 320, 160);
@@ -752,7 +760,8 @@ pub(crate) fn bwt_inc_build_packed_bwt(
 fn bwt_occ_value_explicit(bwt: &GenBwt, occ_index_explicit: BgInt, character: u32) -> BgInt {
     let occ_index_major = occ_index_explicit * OCC_INTERVAL / OCC_INTERVAL_MAJOR;
     let major_idx = occ_index_major * ALPHABET_SIZE as u64 + character as u64;
-    let minor_idx = occ_index_explicit / OCC_VALUE_PER_WORD * ALPHABET_SIZE as u64 + character as u64;
+    let minor_idx =
+        occ_index_explicit / OCC_VALUE_PER_WORD * ALPHABET_SIZE as u64 + character as u64;
     let packed = bwt.occ_value[minor_idx as usize];
     bwt.occ_value_major[major_idx as usize]
         + if occ_index_explicit % OCC_VALUE_PER_WORD == 0 {
@@ -763,12 +772,7 @@ fn bwt_occ_value_explicit(bwt: &GenBwt, occ_index_explicit: BgInt, character: u3
 }
 
 #[inline]
-fn forward_dna_occ_count(
-    dna: &[u32],
-    index: u32,
-    character: u32,
-    dna_decode_table: &[u32],
-) -> u32 {
+fn forward_dna_occ_count(dna: &[u32], index: u32, character: u32, dna_decode_table: &[u32]) -> u32 {
     const TRUNCATE_RIGHT_MASK: [u32; 16] = [
         0x00000000, 0xC0000000, 0xF0000000, 0xFC000000, 0xFF000000, 0xFFC00000, 0xFFF00000,
         0xFFFC0000, 0xFFFF0000, 0xFFFFC000, 0xFFFFF000, 0xFFFFFC00, 0xFFFFFF00, 0xFFFFFFC0,
@@ -1226,8 +1230,8 @@ pub(crate) fn bwt_inc_merge_bwt(
 
     while i_index <= num_insert_bwt {
         if sorted_rank[i_index as usize] != 0 {
-            merged_bwt[m_word as usize] |= insert_bwt[i_index as usize]
-                << (BITS_IN_WORD - (m_char as u32 + 1) * BIT_PER_CHAR);
+            merged_bwt[m_word as usize] |=
+                insert_bwt[i_index as usize] << (BITS_IN_WORD - (m_char as u32 + 1) * BIT_PER_CHAR);
             m_char += 1;
             if m_char == CHAR_PER_WORD {
                 m_char = 0;
@@ -1266,8 +1270,8 @@ pub(crate) fn bwt_generate_occ_value_from_bwt(
     let word_between_occ_value = OCC_INTERVAL / CHAR_PER_WORD;
     let number_of_occ_value = (text_length + OCC_INTERVAL - 1) / OCC_INTERVAL + 1;
     let number_of_occ_interval_per_major = OCC_INTERVAL_MAJOR / OCC_INTERVAL;
-    let number_of_occ_value_major =
-        (number_of_occ_value + number_of_occ_interval_per_major - 1) / number_of_occ_interval_per_major;
+    let number_of_occ_value_major = (number_of_occ_value + number_of_occ_interval_per_major - 1)
+        / number_of_occ_interval_per_major;
 
     let mut temp_occ_value0 = [0u64; ALPHABET_SIZE];
     let mut temp_occ_value1 = [0u64; ALPHABET_SIZE];
@@ -1433,14 +1437,16 @@ pub(crate) fn bwt_generate_occ_value_from_bwt(
     }
 
     for c in 0..ALPHABET_SIZE {
-        occ_value[occ_index as usize * 4 + c] = ((temp_occ_value0[c] << 16) | temp_occ_value1[c]) as u32;
+        occ_value[occ_index as usize * 4 + c] =
+            ((temp_occ_value0[c] << 16) | temp_occ_value1[c]) as u32;
     }
 }
 
 /// Original C static function `bwt_inc_construct` from `minibwa/bwtgen.c:1289`.
 pub(crate) fn bwt_inc_construct(bwt_inc: &mut BwtInc, num_char: BgInt) {
     let merged_bwt_size_in_word = bwt_resident_size_in_word(bwt_inc.bwt.text_length + num_char);
-    let merged_occ_size_in_word = bwt_occ_value_minor_size_in_word(bwt_inc.bwt.text_length + num_char);
+    let merged_occ_size_in_word =
+        bwt_occ_value_minor_size_in_word(bwt_inc.bwt.text_length + num_char);
     initialize_val_bg(
         &mut bwt_inc.cumulative_count_in_current_build,
         (ALPHABET_SIZE + 1) as u64,
@@ -1497,10 +1503,14 @@ pub(crate) fn bwt_inc_construct(bwt_inc: &mut BwtInc, num_char: BgInt) {
             &mut bwt_inc.cumulative_count_in_current_build[1..],
             &bwt_inc.bwt.decode_table,
         );
-        bwt_inc.cumulative_count_in_current_build[bwt_inc.first_char_in_last_iteration as usize + 1] += 1;
-        bwt_inc.cumulative_count_in_current_build[2] += bwt_inc.cumulative_count_in_current_build[1];
-        bwt_inc.cumulative_count_in_current_build[3] += bwt_inc.cumulative_count_in_current_build[2];
-        bwt_inc.cumulative_count_in_current_build[4] += bwt_inc.cumulative_count_in_current_build[3];
+        bwt_inc.cumulative_count_in_current_build
+            [bwt_inc.first_char_in_last_iteration as usize + 1] += 1;
+        bwt_inc.cumulative_count_in_current_build[2] +=
+            bwt_inc.cumulative_count_in_current_build[1];
+        bwt_inc.cumulative_count_in_current_build[3] +=
+            bwt_inc.cumulative_count_in_current_build[2];
+        bwt_inc.cumulative_count_in_current_build[4] +=
+            bwt_inc.cumulative_count_in_current_build[3];
 
         let old_inverse_sa0_relative_rank = bwt_inc_get_absolute_rank(
             &bwt_inc.bwt,
@@ -1547,7 +1557,10 @@ pub(crate) fn bwt_inc_construct(bwt_inc: &mut BwtInc, num_char: BgInt) {
             bwt_inc.bwt.inverse_sa0,
             &bwt_inc.cumulative_count_in_current_build,
         );
-        assert_eq!(relative_rank[num_char as usize], old_inverse_sa0_relative_rank);
+        assert_eq!(
+            relative_rank[num_char as usize],
+            old_inverse_sa0_relative_rank
+        );
 
         let qs_v = as_qsint_slice_mut(&mut relative_rank[..num_char as usize + 1]);
         let qs_i = as_qsint_slice_mut(&mut seq[..num_char as usize + 1]);
@@ -1555,7 +1568,8 @@ pub(crate) fn bwt_inc_construct(bwt_inc: &mut BwtInc, num_char: BgInt) {
         drop(seq);
 
         let new_inverse_sa0_relative_rank = relative_rank[0];
-        new_inverse_sa0 = sorted_rank[new_inverse_sa0_relative_rank as usize] + new_inverse_sa0_relative_rank;
+        new_inverse_sa0 =
+            sorted_rank[new_inverse_sa0_relative_rank as usize] + new_inverse_sa0_relative_rank;
         sorted_rank[new_inverse_sa0_relative_rank as usize] = 0;
 
         let mut insert_bwt = uninit_vec::<u32>(num_char as usize + 1);
@@ -1585,7 +1599,10 @@ pub(crate) fn bwt_inc_construct(bwt_inc: &mut BwtInc, num_char: BgInt) {
     bwt_inc.bwt.bwt_size_in_word = merged_bwt_size_in_word;
     bwt_inc.bwt.occ_size_in_word = merged_occ_size_in_word;
     bwt_inc.bwt.occ_value.clear();
-    bwt_inc.bwt.occ_value.resize(merged_occ_size_in_word as usize, 0);
+    bwt_inc
+        .bwt
+        .occ_value
+        .resize(merged_occ_size_in_word as usize, 0);
 
     bwt_clear_trailing_bwt_code(&mut bwt_inc.bwt);
     bwt_generate_occ_value_from_bwt(
@@ -1598,14 +1615,14 @@ pub(crate) fn bwt_inc_construct(bwt_inc: &mut BwtInc, num_char: BgInt) {
 
     bwt_inc.bwt.inverse_sa0 = new_inverse_sa0;
 
-    bwt_inc.bwt.cumulative_freq[1] +=
-        bwt_inc.cumulative_count_in_current_build[1] - (bwt_inc.first_char_in_last_iteration <= 0) as u64;
-    bwt_inc.bwt.cumulative_freq[2] +=
-        bwt_inc.cumulative_count_in_current_build[2] - (bwt_inc.first_char_in_last_iteration <= 1) as u64;
-    bwt_inc.bwt.cumulative_freq[3] +=
-        bwt_inc.cumulative_count_in_current_build[3] - (bwt_inc.first_char_in_last_iteration <= 2) as u64;
-    bwt_inc.bwt.cumulative_freq[4] +=
-        bwt_inc.cumulative_count_in_current_build[4] - (bwt_inc.first_char_in_last_iteration <= 3) as u64;
+    bwt_inc.bwt.cumulative_freq[1] += bwt_inc.cumulative_count_in_current_build[1]
+        - (bwt_inc.first_char_in_last_iteration <= 0) as u64;
+    bwt_inc.bwt.cumulative_freq[2] += bwt_inc.cumulative_count_in_current_build[2]
+        - (bwt_inc.first_char_in_last_iteration <= 1) as u64;
+    bwt_inc.bwt.cumulative_freq[3] += bwt_inc.cumulative_count_in_current_build[3]
+        - (bwt_inc.first_char_in_last_iteration <= 2) as u64;
+    bwt_inc.bwt.cumulative_freq[4] += bwt_inc.cumulative_count_in_current_build[4]
+        - (bwt_inc.first_char_in_last_iteration <= 3) as u64;
 
     bwt_inc.first_char_in_last_iteration = first_char_in_this_iteration;
     bwt_inc_set_build_size_and_text_addr(bwt_inc);
@@ -1653,7 +1670,8 @@ pub(crate) fn bwt_inc_construct_from_packed(
         bwt_packed_read_error_and_exit(&input_file_name, err);
     }
     let last_byte_length = last[0] as u32;
-    let total_text_length = text_length_from_byte_packed(packed_file_len, BIT_PER_CHAR, last_byte_length);
+    let total_text_length =
+        text_length_from_byte_packed(packed_file_len, BIT_PER_CHAR, last_byte_length);
 
     let mut bwt_inc = bwt_inc_create(
         total_text_length,
@@ -1675,7 +1693,9 @@ pub(crate) fn bwt_inc_construct_from_packed(
         (text_to_load as usize + CHAR_PER_WORD as usize - 1) / CHAR_PER_WORD as usize + 1,
         0,
     );
-    bwt_inc.text_buffer.resize(text_size_in_byte as usize + 1, 0);
+    bwt_inc
+        .text_buffer
+        .resize(text_size_in_byte as usize + 1, 0);
     bwt_packed_seek_back(&mut fp, &input_file_name, text_size_in_byte + 2);
     if let Err(err) = fp.read_exact(&mut bwt_inc.text_buffer) {
         bwt_packed_read_error_and_exit(&input_file_name, err);

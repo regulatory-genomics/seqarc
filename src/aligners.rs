@@ -168,9 +168,7 @@ impl AlignmentIndex {
         let mut magic = [0; 8];
         let is_star = File::open(path)?.read_exact(&mut magic).is_ok() && magic == *b"SRSTAR01";
         if is_star {
-            return crate::star_index::load(path)
-                .map(Box::new)
-                .map(Self::Star);
+            return crate::star_index::load(path).map(Box::new).map(Self::Star);
         }
         Index::load(path)
             .map(Self::Minibwa)
@@ -251,15 +249,9 @@ pub fn build_genome_index_with_options(
     let index_file = index_file.as_ref();
     let threads = u32::try_from(options.threads.max(1))
         .map_err(|_| Error::InvalidInput("index thread count is too large".into()))?;
-    Index::build_from_fasta_in(
-        &normalized.fasta,
-        index_file,
-        threads,
-        workspace.path(),
-    )
-    .map_err(|error| Error::InvalidInput(error.to_string()))?;
-    let index =
-        Index::load(index_file).map_err(|error| Error::InvalidInput(error.to_string()))?;
+    Index::build_from_fasta_in(&normalized.fasta, index_file, threads, workspace.path())
+        .map_err(|error| Error::InvalidInput(error.to_string()))?;
+    let index = Index::load(index_file).map_err(|error| Error::InvalidInput(error.to_string()))?;
     if index.reference_len() == 0 {
         return Err(Error::InvalidInput(
             "built genome index has an empty reference".into(),
@@ -554,12 +546,14 @@ where
     }
     let mapped = map_index_records(
         index,
-        &mappable.iter().map(|(_, record)| **record).collect::<Vec<_>>(),
+        &mappable
+            .iter()
+            .map(|(_, record)| **record)
+            .collect::<Vec<_>>(),
         mapping_pool,
         candidate_cost,
     )?;
-    let mut selected: Vec<Option<SelectedAlignment>> =
-        (0..records.len()).map(|_| None).collect();
+    let mut selected: Vec<Option<SelectedAlignment>> = (0..records.len()).map(|_| None).collect();
     for ((position, _), alignment) in mappable.into_iter().zip(mapped) {
         selected[position] = Some(alignment);
     }
@@ -743,9 +737,8 @@ fn star_candidate(
             };
             Ok(CigarOp {
                 kind,
-                len: u32::try_from(op.len()).map_err(|_| {
-                    Error::InvalidInput("star CIGAR operation is too long".into())
-                })?,
+                len: u32::try_from(op.len())
+                    .map_err(|_| Error::InvalidInput("star CIGAR operation is too long".into()))?,
             })
         })
         .collect::<Result<Vec<_>>>()?;

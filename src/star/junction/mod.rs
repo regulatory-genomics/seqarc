@@ -12,7 +12,6 @@ pub mod sjdb_insert;
 
 pub(crate) use sj_output::encode_motif;
 
-
 use std::collections::HashMap;
 
 /// Key for junction lookup: (chr_idx, intron_start, intron_end, strand).
@@ -197,12 +196,11 @@ mod tests {
 
     #[test]
     fn test_db_keyed_in_genome_absolute_zero_based_multi_chr() {
-        use crate::star::junction::gtf::{GtfRecord, extract_junctions_configured};
+        use crate::star::junction::gtf::{extract_junctions_configured, GtfRecord};
         use std::collections::HashMap;
 
         // Two-chromosome toy genome so chr_start[1] != 0.
         let genome = Genome {
-
             sequence: vec![0; 4000].into(),
             n_genome: 2000,
             n_genome_real: 2000,

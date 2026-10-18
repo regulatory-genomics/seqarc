@@ -493,7 +493,8 @@ pub(crate) fn mb_lchain_dp(
 
     let mut n_u = 0i32;
     let mut n_v = 0i32;
-    mb_chain_backtrack(n, &f, &p, &mut v, &mut t, min_sc, max_drop, &mut n_u, &mut n_v, _u,
+    mb_chain_backtrack(
+        n, &f, &p, &mut v, &mut t, min_sc, max_drop, &mut n_u, &mut n_v, _u,
     );
     *n_u_ = n_u;
     if n_u == 0 {
@@ -505,7 +506,7 @@ pub(crate) fn mb_lchain_dp(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::minibwa::l2bit::{L2bCtg, L2b};
+    use crate::minibwa::l2bit::{L2b, L2bCtg};
 
     #[test]
     fn lchain_dp_chains_simple_colinear_anchors() {
@@ -546,7 +547,8 @@ mod tests {
         ];
         let mut n_u = 0;
         let mut u = Vec::new();
-        let out = mb_lchain_dp(&l2b,
+        let out = mb_lchain_dp(
+            &l2b,
             100,
             100,
             20,
@@ -625,7 +627,8 @@ mod tests {
         ];
         let mut n_u = 0;
         let mut u = Vec::new();
-        let out = mb_lchain_dp(&l2b,
+        let out = mb_lchain_dp(
+            &l2b,
             100,
             100,
             20,

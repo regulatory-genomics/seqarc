@@ -1115,7 +1115,8 @@ pub struct Parameters {
         long = "quantTranscriptomeSAMoutput",
         default_value = "BanSingleEnd_BanIndels_ExtendSoftclip"
     )]
-    pub quant_transcriptome_sam_output: crate::star::quant::transcriptome::QuantTranscriptomeSAMoutput,
+    pub quant_transcriptome_sam_output:
+        crate::star::quant::transcriptome::QuantTranscriptomeSAMoutput,
 
     // ── Two-pass ────────────────────────────────────────────────────────
     /// Two-pass mode: None or Basic
@@ -1305,7 +1306,6 @@ pub struct Parameters {
     /// comment header with the command line and read counts)
     #[arg(long = "chimOutJunctionFormat", default_value_t = 0)]
     pub chim_out_junction_format: u8,
-
 }
 
 impl Parameters {
@@ -1455,7 +1455,10 @@ impl Parameters {
             sjdb_gtf_tag_exon_parent_transcript: "transcript_id".to_string(),
             sjdb_gtf_tag_exon_parent_gene: "gene_id".to_string(),
             sjdb_gtf_tag_exon_parent_gene_name: vec!["gene_name".to_string()],
-            sjdb_gtf_tag_exon_parent_gene_type: vec!["gene_type".to_string(), "gene_biotype".to_string()],
+            sjdb_gtf_tag_exon_parent_gene_type: vec![
+                "gene_type".to_string(),
+                "gene_biotype".to_string(),
+            ],
             sjdb_overhang: 100,
             sjdb_score: 2,
             quant_mode: Vec::new(),
@@ -1491,9 +1494,19 @@ impl Parameters {
             solo_cell_read_stats: "None".to_string(),
             genome_chr_set_mitochondrial: vec!["-".to_string()],
             solo_cluster_cb_file: None,
-            solo_cell_filter: vec!["CellRanger2.2".to_string(), "3000".to_string(), "0.99".to_string(), "10".to_string()],
+            solo_cell_filter: vec![
+                "CellRanger2.2".to_string(),
+                "3000".to_string(),
+                "0.99".to_string(),
+                "10".to_string(),
+            ],
             solo_multi_mappers: vec!["Unique".to_string()],
-            solo_out_file_names: vec!["Solo.out/".to_string(), "features.tsv".to_string(), "barcodes.tsv".to_string(), "matrix.mtx".to_string()],
+            solo_out_file_names: vec![
+                "Solo.out/".to_string(),
+                "features.tsv".to_string(),
+                "barcodes.tsv".to_string(),
+                "matrix.mtx".to_string(),
+            ],
             solo_out_gzip: "no".to_string(),
             solo_velocyto_ambiguous: "yes".to_string(),
             solo_strand: "Forward".to_string(),
@@ -1605,7 +1618,6 @@ impl Parameters {
         let matches = command.clone().get_matches_from(args.iter());
         let mut params = <Self as clap::FromArgMatches>::from_arg_matches(&matches)?;
 
-
         // The run mode itself must be one this build knows: an unrecognised
         // one would otherwise fall through to alignReads and silently do
         // something the user did not ask for.
@@ -1655,7 +1667,6 @@ impl Parameters {
                 "--readFilesIn is required when --runMode alignReads",
             ));
         }
-
 
         // inputAlignmentsFromBAM: only --bamRemoveDuplicatesType is implemented so far
         if params.run_mode() == RunMode::InputAlignmentsFromBAM {
@@ -2012,7 +2023,11 @@ impl Parameters {
             // `crate::solo::whitelist::CbMatchType::from_str`.)
             if !matches!(
                 params.solo_cb_match_wl_type.as_str(),
-                "Exact" | "1MM" | "1MM_multi" | "1MM_multi_pseudocounts" | "1MM_multi_Nbase_pseudocounts"
+                "Exact"
+                    | "1MM"
+                    | "1MM_multi"
+                    | "1MM_multi_pseudocounts"
+                    | "1MM_multi_Nbase_pseudocounts"
             ) {
                 return Err(command.error(
                     ErrorKind::InvalidValue,
@@ -2028,7 +2043,12 @@ impl Parameters {
             for m in &params.solo_umi_dedup {
                 if !matches!(
                     m.as_str(),
-                    "Exact" | "NoDedup" | "1MM_All" | "1MM_Directional" | "1MM_Directional_UMItools" | "1MM_CR"
+                    "Exact"
+                        | "NoDedup"
+                        | "1MM_All"
+                        | "1MM_Directional"
+                        | "1MM_Directional_UMItools"
+                        | "1MM_CR"
                 ) {
                     return Err(command.error(
                         ErrorKind::InvalidValue,
@@ -2193,7 +2213,6 @@ impl Parameters {
     pub fn solo_cb_whitelist_none(&self) -> bool {
         self.solo_cb_whitelist.len() == 1 && self.solo_cb_whitelist[0] == "None"
     }
-
 }
 
 // ---------------------------------------------------------------------------
@@ -2211,9 +2230,8 @@ mod tests {
     /// parse-only fields, and require identical Debug output.
     #[test]
     fn seqarc_defaults_match_clap() {
-        let mut parsed =
-            Parameters::try_parse_from(["seqarc", "--readFilesIn", "reads.fastq"])
-                .expect("placeholder parse");
+        let mut parsed = Parameters::try_parse_from(["seqarc", "--readFilesIn", "reads.fastq"])
+            .expect("placeholder parse");
         parsed.read_files_in = Vec::new();
         assert_eq!(
             format!("{:?}", Parameters::seqarc_defaults()),
@@ -2523,16 +2541,14 @@ mod tests {
         assert_eq!(p.out_sam_unmapped, OutSamUnmapped::WithinKeepPairs);
 
         assert!(try_parse(&["--readFilesIn", "r.fq", "--outSAMunmapped", "Bogus"]).is_err());
-        assert!(
-            try_parse(&[
-                "--readFilesIn",
-                "r.fq",
-                "--outSAMunmapped",
-                "Within",
-                "Bogus"
-            ])
-            .is_err()
-        );
+        assert!(try_parse(&[
+            "--readFilesIn",
+            "r.fq",
+            "--outSAMunmapped",
+            "Within",
+            "Bogus"
+        ])
+        .is_err());
     }
 
     #[test]
@@ -2816,10 +2832,6 @@ mod tests {
         assert_eq!(p.align_sj_stitch_mismatch_nmax, vec![1, -1, 2, 3]);
     }
 
-
-
-
-
     #[test]
     fn test_parse_mem_bytes_raw() {
         assert_eq!(parse_mem_bytes("0").unwrap(), 0);
@@ -2915,36 +2927,32 @@ mod tests {
         assert!(try_parse(&multi).is_err());
 
         // The pairing rule applies only to MultiGeneUMI_CR.
-        assert!(
-            try_parse(&[
-                "--readFilesIn",
-                "cdna.fq",
-                "bc.fq",
-                "--soloType",
-                "CB_UMI_Simple",
-                "--sjdbGTFfile",
-                "genes.gtf",
-                "--soloCBwhitelist",
-                "wl.txt",
-                "--soloUMIfiltering",
-                "MultiGeneUMI"
-            ])
-            .is_ok()
-        );
+        assert!(try_parse(&[
+            "--readFilesIn",
+            "cdna.fq",
+            "bc.fq",
+            "--soloType",
+            "CB_UMI_Simple",
+            "--sjdbGTFfile",
+            "genes.gtf",
+            "--soloCBwhitelist",
+            "wl.txt",
+            "--soloUMIfiltering",
+            "MultiGeneUMI"
+        ])
+        .is_ok());
     }
 
     #[test]
     fn out_sam_order_accepts_star_values_rejects_others() {
         assert!(try_parse(&["--readFilesIn", "r.fq", "--outSAMorder", "Paired"]).is_ok());
-        assert!(
-            try_parse(&[
-                "--readFilesIn",
-                "r.fq",
-                "--outSAMorder",
-                "PairedKeepInputOrder"
-            ])
-            .is_ok()
-        );
+        assert!(try_parse(&[
+            "--readFilesIn",
+            "r.fq",
+            "--outSAMorder",
+            "PairedKeepInputOrder"
+        ])
+        .is_ok());
         assert!(try_parse(&["--readFilesIn", "r.fq", "--outSAMorder", "Nope"]).is_err());
     }
 

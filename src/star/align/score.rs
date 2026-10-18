@@ -604,7 +604,6 @@ mod tests {
         }
 
         Genome {
-
             sequence: sequence.into(),
             n_genome,
             n_genome_real: n_genome,
@@ -793,10 +792,6 @@ mod tests {
         assert_eq!(score, -8);
     }
 
-
-
-
-
     #[test]
     fn test_detect_reverse_complement_motifs() {
         // Test all 3 reverse-complement motifs on the forward genome
@@ -893,7 +888,6 @@ mod tests {
         assert_eq!(scorer.align_intron_max, 100_000);
     }
 
-
     #[test]
     fn test_implied_strand() {
         // Forward-strand motifs
@@ -907,9 +901,6 @@ mod tests {
         // Non-canonical
         assert_eq!(SpliceMotif::NonCanonical.implied_strand(), None);
     }
-
-
-
 
     fn make_scorer_for_junction_test() -> AlignmentScorer {
         AlignmentScorer {
@@ -966,23 +957,23 @@ mod tests {
         //   acceptor at pos 6+24-2=28, 6+24-1=29 → set pos 28=A(0), 29=G(2)
 
         let mut seq = vec![0u8; 100]; // A=0 fill
-        // Seed A region (pos 0-4): matching bases
+                                      // Seed A region (pos 0-4): matching bases
         seq[0] = 0; // A
         seq[1] = 1; // C
         seq[2] = 2; // G
         seq[3] = 3; // T
         seq[4] = 0; // A
-        // At pos 5: not GT (make it A,C so jR=0 finds non-canonical)
+                    // At pos 5: not GT (make it A,C so jR=0 finds non-canonical)
         seq[5] = 0; // A
-        // At pos 6,7: GT donor
+                    // At pos 6,7: GT donor
         seq[6] = 2; // G
         seq[7] = 3; // T
-        // Fill intron body
+                    // Fill intron body
         seq[8..28].fill(1); // C
-        // AG acceptor for jR=1 position (donor at pos 6, del=24, acceptor at 28,29)
+                            // AG acceptor for jR=1 position (donor at pos 6, del=24, acceptor at 28,29)
         seq[28] = 0; // A
         seq[29] = 2; // G
-        // Seed B region (pos 30+)
+                     // Seed B region (pos 30+)
         seq[30] = 0; // A
         seq[31] = 1; // C
 
@@ -1026,10 +1017,10 @@ mod tests {
         // GT donor at pos 5,6
         seq[5] = 2; // G
         seq[6] = 3; // T
-        // AG acceptor at pos 27,28 (donor at 5, del=24: 5+24-2=27, 5+24-1=28)
+                    // AG acceptor at pos 27,28 (donor at 5, del=24: 5+24-2=27, 5+24-1=28)
         seq[27] = 0; // A
         seq[28] = 2; // G
-        // Seed B
+                     // Seed B
         seq[29] = 0;
         seq[30] = 1;
 
@@ -1062,7 +1053,7 @@ mod tests {
         // Build genome where no canonical motif exists, and there's a repeat
         // at the junction boundary
         let mut seq = vec![1u8; 100]; // C fill
-        // Seed A region
+                                      // Seed A region
         seq[0] = 0;
         seq[1] = 1;
         seq[2] = 2;
@@ -1071,14 +1062,14 @@ mod tests {
         // At pos 5: non-canonical (CC at donor, CC at acceptor)
         seq[5] = 1; // C
         seq[6] = 1; // C
-        // Make a repeat: genome[5] == genome[5+24] (both C)
-        // del = 24, acceptor at 5+24-2=27, 5+24-1=28
+                    // Make a repeat: genome[5] == genome[5+24] (both C)
+                    // del = 24, acceptor at 5+24-2=27, 5+24-1=28
         seq[27] = 1; // C (same as donor d1 at jR=0)
         seq[28] = 1; // C (same as donor d2 at jR=0)
-        // Also make genome[4] == genome[4+24] = genome[28] (both 0=A)
-        // Already seq[4]=0, seq[28]=1. Not equal, so repeat only extends 0 left.
-        // Make them equal: set seq[28]=0
-        // Actually, let me set up a 2-base repeat:
+                     // Also make genome[4] == genome[4+24] = genome[28] (both 0=A)
+                     // Already seq[4]=0, seq[28]=1. Not equal, so repeat only extends 0 left.
+                     // Make them equal: set seq[28]=0
+                     // Actually, let me set up a 2-base repeat:
         seq[4] = 1; // C at pos 4 (end of seed A)
         seq[28] = 1; // C at pos 28 = pos 4+del
         seq[5] = 1; // C at pos 5

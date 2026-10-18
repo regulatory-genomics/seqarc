@@ -231,8 +231,7 @@ fn search_direction_sparse(
                 break;
             }
 
-            let result =
-                find_seed_at_position(read_seq, pos, index, min_seed_length, params);
+            let result = find_seed_at_position(read_seq, pos, index, min_seed_length, params);
 
             if !debug_name.is_empty() {
                 let dir = if is_rc { "RC" } else { "FWD" };
@@ -267,7 +266,7 @@ fn search_direction_sparse(
             }
 
             pos += result.advance; // Always advance by MMP length (matches STAR)
-            // Remaining-length check at loop top: stop when < seedMapMin bases remain
+                                   // Remaining-length check at loop top: stop when < seedMapMin bases remain
         }
     }
 }
@@ -450,7 +449,9 @@ fn compare_seq_to_genome(
             if simd_end > i {
                 let read_chunk = &read_seq[read_pos + i..read_pos + simd_end];
                 let genome_chunk = &genome_slice_all[genome_start + i..genome_start + simd_end];
-                if let Some(off) = crate::star::align::simd_scan::find_stop(read_chunk, genome_chunk) {
+                if let Some(off) =
+                    crate::star::align::simd_scan::find_stop(read_chunk, genome_chunk)
+                {
                     let genome_base = genome_chunk[off];
                     if genome_base >= 5 {
                         return (i + off, true);

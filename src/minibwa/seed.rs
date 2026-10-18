@@ -1,8 +1,8 @@
 #![allow(unused_variables)]
 
 use crate::minibwa::bwt::{
-    mb_bwt_sa_batch_with_scratch, mb_bwt_smem_batch_ref_with_queue, Bwt,
-    SeedHit, SeedHitVec, mb_sai_v_clear, SmemEntryRef, TinyQueue,
+    mb_bwt_sa_batch_with_scratch, mb_bwt_smem_batch_ref_with_queue, mb_sai_v_clear, Bwt, SeedHit,
+    SeedHitVec, SmemEntryRef, TinyQueue,
 };
 use crate::minibwa::l2bit::{l2b_intv2cid, L2b};
 use crate::minibwa::lchain::Anchor;

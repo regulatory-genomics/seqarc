@@ -241,6 +241,10 @@ pub(crate) fn mmap_file<P: AsRef<Path>>(_path: P, _preload: i32) -> Option<()> {
 }
 
 #[cfg(all(unix, not(target_arch = "wasm32"), target_endian = "little"))]
-pub(crate) fn mapped_u64_slice(map: Arc<UnixMmap>, byte_offset: usize, len: usize) -> Option<U64Storage> {
+pub(crate) fn mapped_u64_slice(
+    map: Arc<UnixMmap>,
+    byte_offset: usize,
+    len: usize,
+) -> Option<U64Storage> {
     U64Storage::mapped(map, byte_offset, len)
 }

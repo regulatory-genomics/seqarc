@@ -517,7 +517,12 @@ struct CondQuantizerList {
 impl CondQuantizerList {
     /// Selects the quantizer for the given column and left context using a
     /// random draw against the quantized ratio (Spring's `choose_quantizer`).
-    fn choose_quantizer<'a>(&'a self, well: &mut Well1024a, column: usize, prev: u8) -> &'a Quantizer {
+    fn choose_quantizer<'a>(
+        &'a self,
+        well: &mut Well1024a,
+        column: usize,
+        prev: u8,
+    ) -> &'a Quantizer {
         let index = self.input_alphabets[column]
             .index_of(prev)
             .expect("previous quantizer value is present in the input alphabet");
@@ -528,12 +533,14 @@ impl CondQuantizerList {
         }
     }
 
-    fn push_column(&mut self, input_alphabet: Alphabet, quantizers: Vec<Quantizer>, ratios: &[f64]) {
+    fn push_column(
+        &mut self,
+        input_alphabet: Alphabet,
+        quantizers: Vec<Quantizer>,
+        ratios: &[f64],
+    ) {
         debug_assert_eq!(quantizers.len(), 2 * ratios.len());
-        let qratio = ratios
-            .iter()
-            .map(|&ratio| (ratio * 128.0) as u8)
-            .collect();
+        let qratio = ratios.iter().map(|&ratio| (ratio * 128.0) as u8).collect();
         self.input_alphabets.push(input_alphabet);
         self.quantizers.push(quantizers);
         self.qratio.push(qratio);
@@ -619,7 +626,9 @@ fn qpmf_from_quantizer_pair(
     ratio: f64,
     union: &Alphabet,
 ) -> Vec<Pmf> {
-    let mut qpmf = (0..ALPHABET_SIZE).map(|_| Pmf::new(union.size())).collect::<Vec<_>>();
+    let mut qpmf = (0..ALPHABET_SIZE)
+        .map(|_| Pmf::new(union.size()))
+        .collect::<Vec<_>>();
     for (k, pmf) in qpmf.iter_mut().enumerate() {
         for (idx, &symbol) in union.symbols.iter().enumerate() {
             if q_lo.q[k] == symbol {
@@ -658,10 +667,8 @@ fn compute_qpmf_list(
     for (k, row) in p_temp.chunks_mut(contexts.size()).enumerate() {
         for (j, slot) in row.iter_mut().enumerate() {
             let mut accumulated = 0.0;
-            for ((prev_pmf, conditional), &marginal_weight) in prev_qpmf
-                .iter()
-                .zip(previous_conditionals)
-                .zip(marginal)
+            for ((prev_pmf, conditional), &marginal_weight) in
+                prev_qpmf.iter().zip(previous_conditionals).zip(marginal)
             {
                 accumulated += prev_pmf.probs[j] * marginal_weight * conditional.probs[k];
             }
@@ -669,7 +676,9 @@ fn compute_qpmf_list(
         }
     }
 
-    let mut qpmf = (0..ALPHABET_SIZE).map(|_| Pmf::new(union.size())).collect::<Vec<_>>();
+    let mut qpmf = (0..ALPHABET_SIZE)
+        .map(|_| Pmf::new(union.size()))
+        .collect::<Vec<_>>();
     for (k, pmf) in qpmf.iter_mut().enumerate() {
         for (idx, &symbol) in union.symbols.iter().enumerate() {
             let mut accumulated = 0.0;
@@ -702,7 +711,9 @@ fn compute_xpmf_list(
     qpmf: &[Pmf],
     union: &Alphabet,
 ) -> Vec<Pmf> {
-    let mut xpmf = (0..union.size()).map(|_| Pmf::new(ALPHABET_SIZE)).collect::<Vec<_>>();
+    let mut xpmf = (0..union.size())
+        .map(|_| Pmf::new(ALPHABET_SIZE))
+        .collect::<Vec<_>>();
 
     for (idx, pmf) in xpmf.iter_mut().enumerate() {
         for (k, slot) in pmf.probs.iter_mut().enumerate() {
@@ -839,8 +850,8 @@ mod tests {
         pmf.increment(2);
         // 4/9, 4/9, 1/9, 0
         let entropy = pmf.entropy();
-        let expected = -(2.0 * (4.0 / 9.0) * (4.0f64 / 9.0).log2()
-            + (1.0 / 9.0) * (1.0f64 / 9.0).log2());
+        let expected =
+            -(2.0 * (4.0 / 9.0) * (4.0f64 / 9.0).log2() + (1.0 / 9.0) * (1.0f64 / 9.0).log2());
         assert!((entropy - expected).abs() < 1e-12);
     }
 
@@ -899,7 +910,9 @@ mod tests {
     /// Small deterministic LCG so test data has noise like real quality
     /// scores while staying reproducible.
     fn lcg(state: &mut u64) -> u64 {
-        *state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        *state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         *state >> 33
     }
 

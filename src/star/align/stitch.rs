@@ -53,10 +53,7 @@ fn count_mismatches_in_region(
             .genome
             .get_base(genome_start + i as u64 + genome_offset)
         {
-            if read_base != genome_base
-                && read_base != 4
-                && genome_base != 4
-            {
+            if read_base != genome_base && read_base != 4 && genome_base != 4 {
                 n_mismatch += 1;
             }
         }
@@ -133,13 +130,9 @@ fn count_mismatches(
                     if read_pos < read_seq.len() {
                         let read_base = read_seq[read_pos];
                         // (Vendored port: rewritten let-chain — edition 2021.)
-                        if let Some(genome_base) =
-                            index.genome.get_base(genome_pos + genome_offset)
+                        if let Some(genome_base) = index.genome.get_base(genome_pos + genome_offset)
                         {
-                            if read_base != genome_base
-                                && read_base != 4
-                                && genome_base != 4
-                            {
+                            if read_base != genome_base && read_base != 4 && genome_base != 4 {
                                 n_mismatch += 1;
                             }
                         }
@@ -1568,21 +1561,21 @@ fn stitch_align_to_transcript(
                 // (Vendored port: rewritten let-chain — edition 2021.)
                 if let Some(gb) = index.genome.get_base(g_pos) {
                     if gb < 4 {
-                    // Pre-insertion read base (A side)
-                    let r_pre = read_seq[last_exon.read_end + jr1 - 1];
-                    // Post-insertion read base (B side, after ins gap)
-                    let r_post = read_seq[last_exon.read_end + ins + jr1 - 1];
+                        // Pre-insertion read base (A side)
+                        let r_pre = read_seq[last_exon.read_end + jr1 - 1];
+                        // Post-insertion read base (B side, after ins gap)
+                        let r_post = read_seq[last_exon.read_end + ins + jr1 - 1];
 
-                    if r_pre == gb {
-                        score1 += 1;
-                    } else {
-                        score1 -= 1;
-                    }
-                    if r_post == gb {
-                        score1 -= 1;
-                    } else {
-                        score1 += 1;
-                    }
+                        if r_pre == gb {
+                            score1 += 1;
+                        } else {
+                            score1 -= 1;
+                        }
+                        if r_post == gb {
+                            score1 -= 1;
+                        } else {
+                            score1 += 1;
+                        }
                     }
                 }
 
@@ -1609,9 +1602,7 @@ fn stitch_align_to_transcript(
 
                 // (Vendored port: rewritten let-chain — edition 2021.)
                 if let Some(gb) = index.genome.get_base(g_pos) {
-                    if gb < 4
-                        && read_seq[r_idx] < 4
-                    {
+                    if gb < 4 && read_seq[r_idx] < 4 {
                         if read_seq[r_idx] == gb {
                             d_score += 1;
                         } else {
@@ -2148,9 +2139,7 @@ pub(crate) fn finalize_transcript(
         // (Vendored port: rewritten let-chain — edition 2021.)
         let mut merged = false;
         if let Some(last_exon) = merged_exons.last_mut() {
-            if last_exon.genome_end == exon.genome_start
-                && last_exon.read_end == exon.read_start
-            {
+            if last_exon.genome_end == exon.genome_start && last_exon.read_end == exon.read_start {
                 last_exon.genome_end = exon.genome_end;
                 last_exon.read_end = exon.read_end;
                 merged = true;
@@ -2578,29 +2567,30 @@ pub(crate) fn stitch_seeds_with_jdb_debug(
     // Performed AFTER finalize so only valid transcripts (passed overhang checks) participate.
     {
         // Compute overlap between two finalized Exon slices (same diagonal + read-space).
-        let exon_overlap =
-            |a: &[crate::star::align::transcript::Exon], b: &[crate::star::align::transcript::Exon]| -> u32 {
-                let mut ov = 0u32;
-                let mut i = 0;
-                let mut j = 0;
-                while i < a.len() && j < b.len() {
-                    let diag_a = a[i].genome_start as i64 - a[i].read_start as i64;
-                    let diag_b = b[j].genome_start as i64 - b[j].read_start as i64;
-                    if diag_a == diag_b {
-                        let r_start = a[i].read_start.max(b[j].read_start);
-                        let r_end = a[i].read_end.min(b[j].read_end);
-                        if r_start < r_end {
-                            ov += (r_end - r_start) as u32;
-                        }
-                    }
-                    if a[i].read_end <= b[j].read_end {
-                        i += 1;
-                    } else {
-                        j += 1;
+        let exon_overlap = |a: &[crate::star::align::transcript::Exon],
+                            b: &[crate::star::align::transcript::Exon]|
+         -> u32 {
+            let mut ov = 0u32;
+            let mut i = 0;
+            let mut j = 0;
+            while i < a.len() && j < b.len() {
+                let diag_a = a[i].genome_start as i64 - a[i].read_start as i64;
+                let diag_b = b[j].genome_start as i64 - b[j].read_start as i64;
+                if diag_a == diag_b {
+                    let r_start = a[i].read_start.max(b[j].read_start);
+                    let r_end = a[i].read_end.min(b[j].read_end);
+                    if r_start < r_end {
+                        ov += (r_end - r_start) as u32;
                     }
                 }
-                ov
-            };
+                if a[i].read_end <= b[j].read_end {
+                    i += 1;
+                } else {
+                    j += 1;
+                }
+            }
+            ov
+        };
 
         let mut keep = vec![true; transcripts.len()];
         for i in 0..transcripts.len() {
@@ -3027,7 +3017,6 @@ mod tests {
         }
 
         let genome = Genome {
-
             sequence: sequence.into(),
             n_genome,
             n_genome_real: n_genome,
@@ -3091,8 +3080,11 @@ mod tests {
         ];
 
         // Bin-based windowing with default parameters
-        let params =
-            crate::star::params::Parameters::parse_from(["rustar-aligner", "--readFilesIn", "reads.fq"]);
+        let params = crate::star::params::Parameters::parse_from([
+            "rustar-aligner",
+            "--readFilesIn",
+            "reads.fq",
+        ]);
         let clusters = cluster_seeds(&seeds, &index, &params, 150, false);
 
         // With empty SA ranges, no clusters will be created
@@ -3144,7 +3136,6 @@ mod tests {
         }
 
         let genome = Genome {
-
             sequence: sequence.into(),
             n_genome,
             n_genome_real: n_genome,
@@ -3524,5 +3515,4 @@ mod tests {
         bin_start_edge = bin_start_edge.saturating_sub(win_flank_nbins);
         assert_eq!(bin_start_edge, 0, "Flanking should saturate at 0");
     }
-
 }

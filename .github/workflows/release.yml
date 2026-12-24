@@ -89,54 +89,8 @@ jobs:
           path: dist/*.tar.gz
           if-no-files-found: error
 
-  macos:
-    needs: prepare
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install targets
-        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
-
-      - name: Build
-        run: |
-          set -euo pipefail
-          cargo build --locked --release --target aarch64-apple-darwin
-          cargo build --locked --release --target x86_64-apple-darwin
-
-      - name: Create universal binary
-        run: |
-          set -euo pipefail
-          lipo -create \
-            target/aarch64-apple-darwin/release/seqarc \
-            target/x86_64-apple-darwin/release/seqarc \
-            -output seqarc
-          codesign --force --sign - seqarc
-          codesign --verify --strict seqarc
-          lipo -verify_arch arm64 x86_64 seqarc
-          ./seqarc --version
-
-      - name: Package
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          set -euo pipefail
-          name="seqarc-${VERSION}-macos-universal"
-          mkdir -p "dist/$name"
-          cp seqarc "dist/$name/"
-          cp README.md "dist/$name/"
-          tar -C dist -czf "dist/$name.tar.gz" "$name"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: package-macos-universal
-          path: dist/*.tar.gz
-          if-no-files-found: error
-
   publish:
-    needs: [prepare, linux, macos]
+    needs: [prepare, linux]
     if: needs.prepare.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     permissions:

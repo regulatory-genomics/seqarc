@@ -34,6 +34,8 @@ chunk 0
 chunk 1
 ...
 chunk N-1
+archive TOC                          variable length
+TOC footer                           32 bytes
 ```
 
 ## Global Header
@@ -44,7 +46,7 @@ The global header is exactly 46 bytes.
 |---:|---:|---|---|
 | 0 | 9 | bytes | Magic: `SEQARC-AL` |
 | 9 | 2 | `u16` | Version major: `0` |
-| 11 | 2 | `u16` | Version minor: `28` |
+| 11 | 2 | `u16` | Version minor: `30` |
 | 13 | 2 | `u16` | Flags |
 | 15 | 1 | `u8` | Index read stream count: `0`, `1`, or `2` |
 | 16 | 1 | `u8` | Absolute position width: `1`, `2`, `3`, `4`, or `8` |
@@ -424,14 +426,15 @@ coverage.
 ## Integrity and Validation
 
 Every chunk carries a CRC32C checksum over its 44-byte field block and
-compressed payload, verified before payload decompression. This localizes
-corruption to individual chunks and enables:
+compressed payload. `verify` and `validate` check it before payload
+decompression. This localizes corruption to individual chunks and enables:
 
 - `verify`: a checksum-only scan that validates the global header, chunk
   framing, and every chunk checksum without decompressing;
 - `info`: a header-level summary (version, layout, options, chunk and record
   counts read from chunk headers) that skips chunk payloads by seeking and
-  therefore performs no checksum verification;
+  therefore does not verify chunk checksums, although it still checks the
+  preamble and TOC footer checksums;
 - `decompress`: seeks through the TOC and does not compute or validate chunk
   CRCs; use `verify` or `validate` for integrity checking.
 
@@ -442,7 +445,8 @@ Beyond the preamble and per-chunk checksums, decoders rely on:
 - fixed and aggregate length checks;
 - Zstandard frame decoding;
 - exact section and substream consumption;
-- end-of-file immediately after the declared final chunk;
+- the archive TOC and footer after the declared final chunk, with end-of-file
+  immediately after the footer;
 - bounds checks for coordinates, read lengths, noise deltas and symbols,
   reference skips, emitted-sequence counts, index ranges, index read lengths,
   reference payload lengths, and packed-reference padding.
@@ -450,15 +454,49 @@ Beyond the preamble and per-chunk checksums, decoders rely on:
 Writers should reject values that cannot fit their specified integer widths.
 Readers must use checked arithmetic when combining stored lengths and offsets.
 
-### Archive TOC
+### Archive TOC and Footer
 
-Version 0.30 archives end with a TOC followed by a fixed-size footer. The
-footer stores the TOC offset and length and is identified by `SEQA-T30`. Each
-TOC entry stores the first logical record, record count, absolute chunk offset,
-and complete chunk length. Decompression uses these entries to seek directly
-to chunks, including for logical-record ranges.
+Version 0.30 archives end with a TOC followed by a fixed 32-byte footer. Offsets
+and lengths are byte counts measured from the start of the archive. The TOC
+contains one entry per chunk and has this layout:
 
-The footer has its own CRC32C, which is checked before decompression. Chunk
+```text
+u8  magic[8]                  // SEQA-T30
+u64 entry_count
+u32 entry_size                // 32
+u32 reserved                  // written as zero
+repeat entry_count times:
+    u64 first_logical_record
+    u64 record_count
+    u64 chunk_offset
+    u64 chunk_length
+```
+
+`first_logical_record` is the zero-based index of the first record in the
+chunk. `chunk_offset` points to the chunk's 48-byte header, and `chunk_length`
+is the complete on-disk chunk length, including that header and the compressed
+payload. Readers require `entry_count` to equal the global header's chunk
+count, `entry_size` to be `32`, and the TOC to end exactly `toc_length` bytes
+after `toc_offset`. Entries must describe contiguous chunks in archive order,
+with the first chunk starting immediately after the preamble and the final
+chunk ending at `toc_offset`. Logical-record ranges must also be contiguous
+and start at zero, and each entry's record count and chunk length must agree
+with the corresponding chunk header.
+
+The final 32 bytes of the archive form the footer:
+
+| Offset | Size | Type | Field |
+|---:|---:|---|---|
+| 0 | 8 | bytes | Magic: `SEQA-T30` |
+| 8 | 8 | `u64` | TOC offset |
+| 16 | 8 | `u64` | TOC length |
+| 24 | 4 | `u32` | CRC32C checksum |
+| 28 | 4 | `u32` | Reserved; written as zero |
+
+The footer immediately follows the TOC, and its CRC32C covers only the first 24
+footer bytes (magic, TOC offset, and TOC length). It is checked before
+decompression, along with the TOC bounds and structure. Decompression uses TOC
+entries to seek directly to chunks, including for logical-record ranges. Chunk
 CRCs remain the responsibility of `verify` and `validate`.
 
 ## Reconstruction Guarantees

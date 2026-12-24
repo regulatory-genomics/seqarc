@@ -1047,7 +1047,7 @@ mod tests {
         assert_eq!(iter.total_chunks(), 2);
         assert_eq!(iter.decoded_chunks(), 0);
         let selected = iter.by_ref().collect::<Result<Vec<_>>>().unwrap();
-        assert_eq!(iter.decoded_chunks(), 2);
+        assert_eq!(iter.decoded_chunks(), 1);
         assert_eq!(selected.len(), 1);
         assert_eq!(selected[0].0, 1);
         assert!(selected[0].1.index_reads.is_empty());

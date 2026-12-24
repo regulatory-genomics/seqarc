@@ -1021,7 +1021,7 @@ fn decompress_command(args: DecompressArgs) -> Result<()> {
     let index_streams = records.index_streams();
     let selection = requested_selection.unwrap_or(StreamSelection {
         biological: [true, layout == AlignmentLayout::PairedEnd],
-        index: [true, index_streams >= 2],
+        index: [index_streams >= 1, index_streams >= 2],
     });
     if requested_selection.is_none()
         && layout == AlignmentLayout::SingleEnd
@@ -1036,6 +1036,11 @@ fn decompress_command(args: DecompressArgs) -> Result<()> {
             "R2 is not present in a single-end archive".into(),
         ));
     }
+    if index_streams < 1 && selection.index[0] {
+        return Err(Error::InvalidInput(
+            "I1 is not present in this archive".into(),
+        ));
+    }
     if index_streams < 2 && selection.index[1] {
         return Err(Error::InvalidInput(
             "I2 is not present in this archive".into(),
@@ -1048,10 +1053,8 @@ fn decompress_command(args: DecompressArgs) -> Result<()> {
             "provide exactly one output path for each selected biological stream".into(),
         ));
     }
-    let default_index_selection = requested_selection.is_none();
-    if !default_index_selection
-        && (selection.index[0] != args.index_output_1.is_some()
-            || selection.index[1] != args.index_output_2.is_some())
+    if selection.index[0] != args.index_output_1.is_some()
+        || selection.index[1] != args.index_output_2.is_some()
     {
         return Err(Error::InvalidInput(
             "provide exactly one output path for each selected index stream".into(),
@@ -1194,9 +1197,6 @@ fn verify_command(args: VerifyArgs) -> Result<()> {
                 .map(|chunk| chunk.to_string())
                 .unwrap_or_else(|| "unknown".into())
         );
-    }
-    if report.trailing_bytes {
-        eprintln!("archive contains trailing bytes after the final chunk");
     }
     println!(
         "verified {} chunks, {} records: {} damaged",

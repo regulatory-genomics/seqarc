@@ -210,8 +210,10 @@ struct ArchiveContent {
     indexes: Vec<IndexDescriptor>,
 }
 
+#[derive(Debug)]
 struct ArchiveToc {
     entries: Vec<TocEntry>,
+    offset: u64,
 }
 
 struct ArchiveLayout {
@@ -228,7 +230,11 @@ struct TocEntry {
     chunk_length: u64,
 }
 
-fn read_toc<R: Read + Seek>(input: &mut R, expected_chunks: u64) -> Result<ArchiveToc> {
+fn read_toc<R: Read + Seek>(
+    input: &mut R,
+    expected_chunks: u64,
+    content_start: u64,
+) -> Result<ArchiveToc> {
     let end = input.seek(SeekFrom::End(0))?;
     if end < TOC_FOOTER_BYTES as u64 {
         return Err(Error::InvalidFormat("missing archive TOC footer".into()));
@@ -247,10 +253,14 @@ fn read_toc<R: Read + Seek>(input: &mut R, expected_chunks: u64) -> Result<Archi
             "archive TOC footer checksum mismatch".into(),
         ));
     }
-    if toc_offset.checked_add(toc_length).is_none()
-        || toc_offset + toc_length > end - TOC_FOOTER_BYTES as u64
-    {
-        return Err(Error::InvalidFormat("archive TOC is out of bounds".into()));
+    let footer_offset = end - TOC_FOOTER_BYTES as u64;
+    let toc_end = toc_offset
+        .checked_add(toc_length)
+        .ok_or_else(|| Error::InvalidFormat("archive TOC is out of bounds".into()))?;
+    if toc_end != footer_offset {
+        return Err(Error::InvalidFormat(
+            "archive TOC does not end at the footer".into(),
+        ));
     }
     input.seek(SeekFrom::Start(toc_offset))?;
     let mut magic = [0u8; 8];
@@ -266,19 +276,69 @@ fn read_toc<R: Read + Seek>(input: &mut R, expected_chunks: u64) -> Result<Archi
             "archive TOC does not match header".into(),
         ));
     }
+    let minimum_length = count
+        .checked_mul(32)
+        .and_then(|entries_length| entries_length.checked_add(24))
+        .ok_or_else(|| Error::InvalidFormat("archive TOC length overflow".into()))?;
+    if minimum_length != toc_length {
+        return Err(Error::InvalidFormat(
+            "archive TOC length does not match entry count".into(),
+        ));
+    }
     let mut entries = Vec::with_capacity(usize_from(count, "TOC entry count")?);
+    let mut previous_end = None;
+    let mut previous_record_end = Some(0u64);
     for _ in 0..count {
-        entries.push(TocEntry {
+        let entry = TocEntry {
             first_record: read_u64(input)?,
             record_count: read_u64(input)?,
             chunk_offset: read_u64(input)?,
             chunk_length: read_u64(input)?,
-        });
+        };
+        if previous_end.is_some_and(|expected| entry.chunk_offset != expected) {
+            return Err(Error::InvalidFormat(
+                "archive TOC chunk ranges are not contiguous".into(),
+            ));
+        }
+        if previous_record_end.is_some_and(|expected| entry.first_record != expected) {
+            return Err(Error::InvalidFormat(
+                "archive TOC record ranges are not contiguous".into(),
+            ));
+        }
+        previous_record_end = Some(
+            entry
+                .first_record
+                .checked_add(entry.record_count)
+                .ok_or_else(|| Error::InvalidFormat("archive TOC record range overflow".into()))?,
+        );
+        previous_end = Some(
+            entry
+                .chunk_offset
+                .checked_add(entry.chunk_length)
+                .ok_or_else(|| Error::InvalidFormat("archive TOC chunk range overflow".into()))?,
+        );
+        entries.push(entry);
     }
     if input.stream_position()? != toc_offset + toc_length {
         return Err(Error::InvalidFormat("archive TOC length mismatch".into()));
     }
-    Ok(ArchiveToc { entries })
+    if previous_end.is_some_and(|chunk_end| chunk_end != toc_offset) {
+        return Err(Error::InvalidFormat(
+            "archive TOC does not follow the final chunk".into(),
+        ));
+    }
+    let first_chunk_offset = entries
+        .first()
+        .map_or(toc_offset, |entry| entry.chunk_offset);
+    if first_chunk_offset != content_start {
+        return Err(Error::InvalidFormat(
+            "archive TOC does not start after the preamble".into(),
+        ));
+    }
+    Ok(ArchiveToc {
+        entries,
+        offset: toc_offset,
+    })
 }
 
 fn position_width(reference_len: usize) -> usize {
@@ -378,7 +438,6 @@ pub struct AlignedRecordIter<R: Read> {
     decoded_chunks: u64,
     chunks_remaining: u64,
     next_submit_chunk: u64,
-    next_submit_record: u64,
     next_yield_chunk: u64,
     terminal_chunk: u64,
     outstanding_jobs: usize,
@@ -431,13 +490,13 @@ impl IdModeDetector {
         }
     }
 
-    fn observe(&mut self, first: &[u8], second: Option<&[u8]>) {
+    fn observe(&mut self, first: &[u8], second: Option<&[u8]>) -> Result<()> {
         if !self.preserve {
-            return;
+            return Ok(());
         }
         if self.layout == AlignmentLayout::SingleEnd {
             self.mode = Some(IdMode::Shared);
-            return;
+            return Ok(());
         }
         let second = second.expect("paired identifier is missing");
         let observed = if first == second {
@@ -448,17 +507,20 @@ impl IdModeDetector {
         {
             IdMode::SlashMate
         } else {
-            // The producer reports the detailed mismatch before this detector
-            // is called for the next archive stage. Keep the detector total so
-            // it can also be used by callers that only inspect the mode.
-            IdMode::Shared
+            return Err(Error::InvalidInput(
+                "paired read identifiers must match, or use matching /1 and /2 suffixes".into(),
+            ));
         };
-        self.mode = Some(match (self.mode, observed) {
-            (None, observed) => observed,
-            (Some(IdMode::Shared), IdMode::Shared) => IdMode::Shared,
-            (Some(IdMode::SlashMate), IdMode::SlashMate) => IdMode::SlashMate,
-            _ => IdMode::Shared,
-        });
+        match self.mode {
+            None => self.mode = Some(observed),
+            Some(existing) if existing == observed => {}
+            Some(_) => {
+                return Err(Error::InvalidInput(
+                    "paired read identifier style must be consistent across the archive".into(),
+                ));
+            }
+        }
+        Ok(())
     }
 
     fn finish(self) -> IdMode {
@@ -1480,7 +1542,7 @@ pub(crate) fn decompress_iter<R: Read + Seek>(
         indexes: decode_index_metadata(&preamble.index_metadata, preamble.layout)?,
     };
     let toc_position = input.stream_position()?;
-    let toc = read_toc(&mut input, preamble.chunk_count)?;
+    let toc = read_toc(&mut input, preamble.chunk_count, toc_position)?;
     input.seek(SeekFrom::Start(toc_position))?;
     let preamble = ArchivePreamble {
         flags: preamble.flags,
@@ -1538,7 +1600,6 @@ pub(crate) fn decompress_iter<R: Read + Seek>(
         decoded_chunks: 0,
         chunks_remaining: archive.preamble.chunk_count,
         next_submit_chunk: 0,
-        next_submit_record: 0,
         next_yield_chunk: 0,
         terminal_chunk: archive.preamble.chunk_count,
         outstanding_jobs: 0,
@@ -1678,27 +1739,47 @@ impl<R: Read + Seek> AlignedRecordIter<R> {
                 break;
             }
             let chunk_index = self.next_submit_chunk;
-            let first_record = if self.sequential {
-                self.next_submit_record
-            } else {
-                let toc_entry = self
-                    .toc
-                    .get(chunk_index as usize)
-                    .copied()
-                    .ok_or_else(|| Error::InvalidFormat("missing TOC chunk entry".into()));
-                let toc_entry = match toc_entry {
-                    Ok(entry) => entry,
-                    Err(error) => {
-                        self.stop_input_with_error(chunk_index, error);
+            let toc_entry = match self
+                .toc
+                .get(chunk_index as usize)
+                .copied()
+                .ok_or_else(|| Error::InvalidFormat("missing TOC chunk entry".into()))
+            {
+                Ok(entry) => entry,
+                Err(error) => {
+                    self.stop_input_with_error(chunk_index, error);
+                    break;
+                }
+            };
+            if let Some(range) = self.original_range.as_ref() {
+                let next_record = match toc_entry.first_record.checked_add(toc_entry.record_count) {
+                    Some(next_record) => next_record,
+                    None => {
+                        self.stop_input_with_error(
+                            chunk_index,
+                            Error::InvalidFormat("TOC record count overflow".into()),
+                        );
                         break;
                     }
                 };
+                let overlaps = toc_entry.record_count != 0
+                    && next_record > *range.start()
+                    && toc_entry.first_record <= *range.end();
+                if !overlaps {
+                    self.skipped_chunks
+                        .insert(chunk_index, toc_entry.record_count);
+                    self.next_submit_chunk += 1;
+                    self.chunks_remaining -= 1;
+                    continue;
+                }
+            }
+            if !self.sequential {
                 if let Err(error) = self.input.seek(SeekFrom::Start(toc_entry.chunk_offset)) {
                     self.stop_input_with_error(chunk_index, error.into());
                     break;
                 }
-                toc_entry.first_record
-            };
+            }
+            let first_record = toc_entry.first_record;
             let header = match read_chunk_header(&mut self.input) {
                 Ok(header) => header,
                 Err(error) => {
@@ -1706,6 +1787,17 @@ impl<R: Read + Seek> AlignedRecordIter<R> {
                     break;
                 }
             };
+            let chunk_bytes =
+                48u64.checked_add(u64::try_from(header.compressed_len).unwrap_or(u64::MAX));
+            if chunk_bytes != Some(toc_entry.chunk_length)
+                || header.record_count as u64 != toc_entry.record_count
+            {
+                self.stop_input_with_error(
+                    chunk_index,
+                    Error::InvalidFormat("chunk header disagrees with TOC".into()),
+                );
+                break;
+            }
             let compressed =
                 match read_chunk_payload(&mut self.input, &header, first_record, chunk_index) {
                     Ok(compressed) => compressed,
@@ -1734,18 +1826,7 @@ impl<R: Read + Seek> AlignedRecordIter<R> {
                 records_len,
                 compressed,
             };
-            let next_record = match first_record.checked_add(encoded.record_count as u64) {
-                Some(next_record) => next_record,
-                None => {
-                    self.stop_input_with_error(
-                        chunk_index,
-                        Error::InvalidFormat("record count overflow".into()),
-                    );
-                    break;
-                }
-            };
             self.next_submit_chunk += 1;
-            self.next_submit_record = next_record;
             self.chunks_remaining -= 1;
             self.register_chunk_bytes(chunk_index, estimate);
             if let (Some(pool), Some(sender)) = (&self.pool, &self.result_tx) {
@@ -2054,14 +2135,12 @@ pub struct VerifyReport {
     pub first_bad_chunk: Option<u64>,
     /// True when the archive ended before all declared chunks were scanned.
     pub truncated: bool,
-    /// True when bytes follow the declared final chunk.
-    pub trailing_bytes: bool,
 }
 
 impl VerifyReport {
     /// True when no damage was detected.
     pub fn is_ok(&self) -> bool {
-        self.bad_chunks == 0 && !self.truncated && !self.trailing_bytes
+        self.bad_chunks == 0 && !self.truncated
     }
 }
 
@@ -2069,15 +2148,13 @@ impl VerifyReport {
 /// without decompressing chunk payloads.
 pub fn verify_aligned_archive<R: Read + Seek>(input: &mut R) -> Result<VerifyReport> {
     let header = read_header(input)?;
-    let toc = read_toc(input, header.preamble.chunk_count)?;
+    let content_start = input.stream_position()?;
     let mut report = VerifyReport {
         declared_chunks: header.preamble.chunk_count,
         ..VerifyReport::default()
     };
     while report.scanned_chunks < header.preamble.chunk_count {
         let chunk_index = report.scanned_chunks;
-        let entry = toc.entries[chunk_index as usize];
-        input.seek(SeekFrom::Start(entry.chunk_offset))?;
         let chunk_header = match read_chunk_header(input) {
             Ok(chunk_header) => chunk_header,
             // A clean early EOF is truncation; any other error (I/O failure,
@@ -2121,8 +2198,50 @@ pub fn verify_aligned_archive<R: Read + Seek>(input: &mut R) -> Result<VerifyRep
         }
         report.scanned_chunks += 1;
     }
+    let chunks_end = input.stream_position()?;
+    let toc_length = 24u64
+        .checked_add(
+            header
+                .preamble
+                .chunk_count
+                .checked_mul(32)
+                .ok_or_else(|| Error::InvalidFormat("archive TOC length overflow".into()))?,
+        )
+        .ok_or_else(|| Error::InvalidFormat("archive TOC length overflow".into()))?;
+    let expected_end = chunks_end
+        .checked_add(toc_length)
+        .and_then(|offset| offset.checked_add(TOC_FOOTER_BYTES as u64))
+        .ok_or_else(|| Error::InvalidFormat("archive length overflow".into()))?;
     let end = input.seek(SeekFrom::End(0))?;
-    report.trailing_bytes = end < TOC_FOOTER_BYTES as u64;
+    if end < expected_end {
+        report.truncated = true;
+        return Ok(report);
+    }
+    if end > expected_end {
+        return Err(Error::InvalidFormat(
+            "trailing bytes after the archive footer".into(),
+        ));
+    }
+    input.seek(SeekFrom::Start(chunks_end))?;
+    let toc = read_toc(input, header.preamble.chunk_count, content_start)?;
+    if toc.offset != chunks_end {
+        return Err(Error::InvalidFormat(
+            "archive TOC does not follow the final chunk".into(),
+        ));
+    }
+    for entry in &toc.entries {
+        input.seek(SeekFrom::Start(entry.chunk_offset))?;
+        let chunk_header = read_chunk_header(input)?;
+        let actual_length =
+            48u64.checked_add(u64::try_from(chunk_header.compressed_len).unwrap_or(u64::MAX));
+        if actual_length != Some(entry.chunk_length)
+            || chunk_header.record_count as u64 != entry.record_count
+        {
+            return Err(Error::InvalidFormat(
+                "chunk header disagrees with TOC".into(),
+            ));
+        }
+    }
     Ok(report)
 }
 
@@ -2299,6 +2418,7 @@ pub fn read_archive_info_with_breakdown<R: Read + Seek>(
     collect_breakdown: bool,
 ) -> Result<ArchiveInfo> {
     let parsed = parse_preamble(input)?;
+    let content_start = input.stream_position()?;
     let descriptors = decode_index_metadata(&parsed.index_metadata, parsed.layout)?;
     let embedded_indexes = descriptors.iter().map(|d| d.range.clone()).collect();
     let id_mode = match parsed.id_mode {
@@ -2388,7 +2508,7 @@ pub fn read_archive_info_with_breakdown<R: Read + Seek>(
         if let Some(breakdown) = info.breakdown.as_mut() {
             breakdown.preamble += toc_bytes;
         }
-        read_toc(input, info.declared_chunks)?;
+        read_toc(input, info.declared_chunks, content_start)?;
         info.trailing_bytes = false;
     } else if info.scanned_chunks == info.declared_chunks {
         info.trailing_bytes = true;
@@ -2621,7 +2741,35 @@ thread_local! {
 /// allocations. Frames carrying an embedded content size (all frames written
 /// by the current encoder) are decoded one-shot; legacy streaming frames
 /// without one fall back to the streaming decoder.
+fn validate_frame(source: &[u8], expected_len: usize) -> Result<()> {
+    let frame_len = zstd::zstd_safe::find_frame_compressed_size(source)
+        .map_err(|_| Error::InvalidFormat("invalid zstd frame header".into()))?;
+    if frame_len != source.len() {
+        return Err(Error::InvalidFormat(
+            "trailing zstd compressed bytes".into(),
+        ));
+    }
+    if let Some(content_size) = zstd::zstd_safe::get_frame_content_size(source)
+        .map_err(|_| Error::InvalidFormat("invalid zstd frame header".into()))?
+    {
+        if content_size != expected_len as u64 {
+            return Err(Error::InvalidFormat("zstd frame length mismatch".into()));
+        }
+    }
+    Ok(())
+}
+
+fn allocate_zeroed(len: usize, name: &str) -> Result<Vec<u8>> {
+    let mut buffer = Vec::new();
+    buffer
+        .try_reserve_exact(len)
+        .map_err(|_| Error::InvalidFormat(format!("{name} allocation is too large")))?;
+    buffer.resize(len, 0);
+    Ok(buffer)
+}
+
 fn decompress_frame_into(source: &[u8], destination: &mut [u8]) -> Result<()> {
+    validate_frame(source, destination.len())?;
     DECOMPRESSOR.with(|context| {
         let mut context = context.borrow_mut();
         let content_size = zstd::zstd_safe::get_frame_content_size(source)
@@ -2657,25 +2805,34 @@ fn decode_chunk_sections(
     let qualities_compressed_len =
         usize_from(read_u64(&mut header)?, "compressed quality section")?;
     let records_compressed_len = usize_from(read_u64(&mut header)?, "compressed record section")?;
-    let expected = 24usize
+    if records_compressed_len != records_len {
+        return Err(Error::InvalidFormat(
+            "chunk record section length mismatch".into(),
+        ));
+    }
+    let ids_end = 24usize
         .checked_add(ids_compressed_len)
-        .and_then(|value| value.checked_add(qualities_compressed_len))
-        .and_then(|value| value.checked_add(records_compressed_len))
+        .ok_or_else(|| Error::InvalidFormat("compressed section size overflow".into()))?;
+    let qualities_end = ids_end
+        .checked_add(qualities_compressed_len)
+        .ok_or_else(|| Error::InvalidFormat("compressed section size overflow".into()))?;
+    let expected = qualities_end
+        .checked_add(records_compressed_len)
         .ok_or_else(|| Error::InvalidFormat("compressed section size overflow".into()))?;
     if expected != compressed.len() {
         return Err(Error::InvalidFormat(
             "compressed section sizes do not match".into(),
         ));
     }
-    let ids_source = &compressed[24..24 + ids_compressed_len];
-    let qualities_source = &compressed[24 + ids_compressed_len..expected - records_len];
-    let records_source = &compressed[expected - records_len..];
-    if records_source.len() != records_len {
-        return Err(Error::InvalidFormat(
-            "chunk record section length mismatch".into(),
-        ));
-    }
-    let mut raw = vec![0u8; ids_len + qualities_len];
+    let ids_source = &compressed[24..ids_end];
+    let qualities_source = &compressed[ids_end..qualities_end];
+    let records_source = &compressed[qualities_end..expected];
+    validate_frame(ids_source, ids_len)?;
+    validate_frame(qualities_source, qualities_len)?;
+    let raw_len = ids_len
+        .checked_add(qualities_len)
+        .ok_or_else(|| Error::InvalidFormat("chunk raw section size overflow".into()))?;
+    let mut raw = allocate_zeroed(raw_len, "chunk raw section")?;
     decompress_frame_into(ids_source, &mut raw[..ids_len])?;
     decompress_frame_into(qualities_source, &mut raw[ids_len..])?;
     Ok((raw, records_source))
@@ -2747,7 +2904,7 @@ fn spool_mapped_pairs(
         id_detector.observe(
             &pair.first.id,
             pair.second.as_ref().map(|record| record.id.as_slice()),
-        );
+        )?;
         if let Some(hit) = &pair.first_hit {
             mask.mark_hit(hit)?;
         }
@@ -3750,10 +3907,15 @@ fn decode_v21_records(
             let stream = (index - index_start) / 3;
             selection.map_or(true, |mask| mask.selects_index(stream))
         };
-        let mut raw = vec![0u8; raw_len];
-        if selected {
-            decompress_frame_into(&input[compressed_start..compressed_end], &mut raw)?;
-        }
+        let raw = if selected {
+            let source = &input[compressed_start..compressed_end];
+            validate_frame(source, raw_len)?;
+            let mut raw = allocate_zeroed(raw_len, "record subsection")?;
+            decompress_frame_into(source, &mut raw)?;
+            raw
+        } else {
+            Vec::new()
+        };
         sections.push(raw);
     }
     if cursor.position() != cursor.get_ref().len() as u64 {
@@ -3825,6 +3987,9 @@ fn decode_v21_records(
         index_sections.push(indexes);
     }
     for (mate, sequences) in all.iter_mut().enumerate() {
+        if selection.is_some_and(|mask| !mask.selects_biological(mate)) {
+            continue;
+        }
         let mut selected = descriptors
             .iter()
             .enumerate()
@@ -4322,8 +4487,14 @@ fn decode_ids(
 ) -> Result<Vec<Vec<Vec<u8>>>> {
     let mut cursor = Cursor::new(input);
     let length = usize_from(read_u64(&mut cursor)?, "ID block")?;
-    let mut block = vec![0; length];
-    cursor.read_exact(&mut block)?;
+    let start = cursor.position() as usize;
+    let end = start
+        .checked_add(length)
+        .ok_or_else(|| Error::InvalidFormat("ID block length overflow".into()))?;
+    let block = input
+        .get(start..end)
+        .ok_or_else(|| Error::InvalidFormat("ID block exceeds section".into()))?;
+    cursor.set_position(end as u64);
     if layout == AlignmentLayout::PairedEnd {
         let mate_length = usize_from(read_u64(&mut cursor)?, "mate-2 ID block")?;
         if mate_length != 0 {
@@ -4339,7 +4510,7 @@ fn decode_ids(
         }
         vec![Vec::new(); count]
     } else {
-        decode_prefix_ids(&block, count)?
+        decode_prefix_ids(block, count)?
     };
     if layout == AlignmentLayout::SingleEnd {
         return Ok(vec![first]);
@@ -4413,11 +4584,17 @@ fn decode_qualities(
     let mut result = Vec::with_capacity(layout.streams());
     for _ in 0..layout.streams() {
         let length = usize_from(read_u64(&mut cursor)?, "quality stream")?;
-        let mut stream = vec![0; length];
-        cursor.read_exact(&mut stream)?;
+        let start = cursor.position() as usize;
+        let end = start
+            .checked_add(length)
+            .ok_or_else(|| Error::InvalidFormat("quality stream length overflow".into()))?;
+        let stream = input
+            .get(start..end)
+            .ok_or_else(|| Error::InvalidFormat("quality stream exceeds section".into()))?;
+        cursor.set_position(end as u64);
         if preserve {
             result.push(
-                decode_stream_bytes(&stream, count)?
+                decode_stream_bytes(stream, count)?
                     .into_iter()
                     .map(Some)
                     .collect(),
@@ -4548,6 +4725,7 @@ fn read_header<R: Read>(input: &mut R) -> Result<ArchiveLayout> {
         },
         toc: ArchiveToc {
             entries: Vec::new(),
+            offset: 0,
         },
     })
 }
@@ -4618,9 +4796,7 @@ fn parse_preamble<R: Read>(input: &mut R) -> Result<ParsedPreamble> {
             "identifier flag and mode disagree".into(),
         ));
     }
-    if layout == AlignmentLayout::SingleEnd
-        && !matches!(id_mode, IdMode::None | IdMode::Shared | IdMode::SlashMate)
-    {
+    if layout == AlignmentLayout::SingleEnd && !matches!(id_mode, IdMode::None | IdMode::Shared) {
         return Err(Error::InvalidFormat(
             "mate-specific ID mode in single-end archive".into(),
         ));
@@ -4743,7 +4919,8 @@ fn decode_reference(block: &[u8]) -> Result<Vec<u8>> {
     let payload =
         match zstd::zstd_safe::get_frame_content_size(block).map_err(|_| invalid_payload())? {
             Some(size) => {
-                let mut payload = vec![0u8; usize::try_from(size).map_err(|_| invalid_payload())?];
+                let size = usize::try_from(size).map_err(|_| invalid_payload())?;
+                let mut payload = allocate_zeroed(size, "reference payload")?;
                 decompress_frame_into(block, &mut payload)?;
                 payload
             }
@@ -6085,6 +6262,70 @@ mod tests {
     }
 
     #[test]
+    fn chunk_section_rejects_record_length_mismatch_without_panicking() {
+        let mut compressed = Vec::new();
+        write_u64(&mut compressed, 0).unwrap();
+        write_u64(&mut compressed, 0).unwrap();
+        write_u64(&mut compressed, 1).unwrap();
+        compressed.push(0);
+        let error = decode_chunk_sections(&compressed, 0, 0, usize::MAX).unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("chunk record section length mismatch"));
+    }
+
+    #[test]
+    fn toc_rejects_entry_count_and_content_start_mismatches_before_allocating() {
+        let append_footer = |archive: &mut Vec<u8>| {
+            let mut footer = Vec::new();
+            footer.extend_from_slice(TOC_MAGIC);
+            write_u64(&mut footer, 0).unwrap();
+            write_u64(&mut footer, archive.len() as u64).unwrap();
+            let crc = crc32c::crc32c(&footer);
+            write_u32(&mut footer, crc).unwrap();
+            write_u32(&mut footer, 0).unwrap();
+            archive.extend(footer);
+        };
+
+        let mut oversized_count = Vec::new();
+        oversized_count.extend_from_slice(TOC_MAGIC);
+        write_u64(&mut oversized_count, 2).unwrap();
+        write_u32(&mut oversized_count, 32).unwrap();
+        write_u32(&mut oversized_count, 0).unwrap();
+        oversized_count.extend([0u8; 32]);
+        append_footer(&mut oversized_count);
+        let error = read_toc(&mut Cursor::new(oversized_count), 2, 0).unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("TOC length does not match entry count"));
+
+        let mut shifted_start = Vec::new();
+        shifted_start.extend_from_slice(TOC_MAGIC);
+        write_u64(&mut shifted_start, 0).unwrap();
+        write_u32(&mut shifted_start, 32).unwrap();
+        write_u32(&mut shifted_start, 0).unwrap();
+        append_footer(&mut shifted_start);
+        let error = read_toc(&mut Cursor::new(shifted_start), 0, 1).unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("TOC does not start after the preamble"));
+    }
+
+    #[test]
+    fn decompression_rejects_concatenated_frames_and_oversized_lengths() {
+        let mut concatenated = zstd::bulk::compress(b"AA", 1).unwrap();
+        concatenated.extend(zstd::bulk::compress(b"BB", 1).unwrap());
+        let mut output = [0u8; 4];
+        let error = decompress_frame_into(&concatenated, &mut output).unwrap_err();
+        assert!(error.to_string().contains("trailing zstd compressed bytes"));
+
+        let mut ids = Vec::new();
+        write_u64(&mut ids, u64::MAX).unwrap();
+        let error = decode_ids(&ids, 1, IdMode::Shared, AlignmentLayout::PairedEnd).unwrap_err();
+        assert!(error.to_string().contains("ID block length overflow"));
+    }
+
+    #[test]
     fn chunk_checksum_error_names_the_chunk() {
         let payload = vec![1u8; 4];
         let mut encoded = Vec::new();
@@ -6474,6 +6715,16 @@ mod tests {
             assert_eq!(decoded[0][0], expected_first);
             assert_eq!(decoded[1][0], expected_second);
         }
+    }
+
+    #[test]
+    fn id_mode_detector_rejects_mixed_identifier_styles() {
+        let mut detector = IdModeDetector::new(true, AlignmentLayout::PairedEnd);
+        detector.observe(b"read", Some(b"read")).unwrap();
+        let error = detector.observe(b"other/1", Some(b"other/2")).unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("identifier style must be consistent"));
     }
 
     #[test]

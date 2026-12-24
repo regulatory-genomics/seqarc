@@ -1225,6 +1225,18 @@ fn embedded_index_ranges_round_trip_across_mates() {
 
     assert_eq!(std::fs::read(&decoded_first).unwrap(), first_fastq);
     assert_eq!(std::fs::read(&decoded_second).unwrap(), second_fastq);
+
+    let decoded_second_only = directory.path().join("decoded.2.only.fastq");
+    Command::cargo_bin("seqarc")
+        .unwrap()
+        .arg("decompress")
+        .arg(&archive_path)
+        .args(["--streams", "R2"])
+        .arg("--mate-2")
+        .arg(&decoded_second_only)
+        .assert()
+        .success();
+    assert_eq!(std::fs::read(&decoded_second_only).unwrap(), second_fastq);
 }
 
 #[test]
@@ -1726,7 +1738,10 @@ fn single_end_with_index_read_file_round_trips() {
         .arg("--mate-1")
         .arg(&no_index_output)
         .assert()
-        .failure();
+        .failure()
+        .stderr(predicate::str::contains(
+            "provide exactly one output path for each selected index stream",
+        ));
     assert!(!no_index_output.exists());
 
     let excess_1 = directory.path().join("excess.1.fastq");
@@ -2504,6 +2519,63 @@ fn verify_detects_corrupted_chunks() {
         .assert()
         .failure()
         .stderr(predicate::str::contains("chunks failed their checksums"));
+}
+
+#[test]
+fn verify_rejects_bytes_between_toc_and_footer() {
+    let fixture = create_paired_archive_fixture();
+    let mut bytes = std::fs::read(&fixture.archive_path).unwrap();
+    let footer_start = bytes.len() - 32;
+    bytes.insert(footer_start, 0);
+    std::fs::write(&fixture.archive_path, bytes).unwrap();
+
+    Command::cargo_bin("seqarc")
+        .unwrap()
+        .args(["verify"])
+        .arg(&fixture.archive_path)
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains(
+            "trailing bytes after the archive footer",
+        ));
+}
+
+#[test]
+fn verify_reports_truncated_archives() {
+    let fixture = create_paired_archive_fixture();
+    let mut bytes = std::fs::read(&fixture.archive_path).unwrap();
+    bytes.pop();
+    std::fs::write(&fixture.archive_path, bytes).unwrap();
+
+    Command::cargo_bin("seqarc")
+        .unwrap()
+        .args(["verify"])
+        .arg(&fixture.archive_path)
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("archive is truncated"));
+}
+
+#[test]
+fn decompress_rejects_missing_index_stream_selection() {
+    let fixture = create_paired_archive_fixture();
+    let output = fixture._directory.path().join("subset.1.fastq");
+    let index_output = fixture._directory.path().join("subset.i1.fastq");
+
+    Command::cargo_bin("seqarc")
+        .unwrap()
+        .arg("decompress")
+        .arg(&fixture.archive_path)
+        .args(["--streams", "R1,I1"])
+        .arg("--mate-1")
+        .arg(&output)
+        .arg("--index-output-1")
+        .arg(&index_output)
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("I1 is not present"));
+    assert!(!output.exists());
+    assert!(!index_output.exists());
 }
 
 #[test]

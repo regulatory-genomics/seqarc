@@ -1,4 +1,4 @@
-[build]
+[target.'cfg(target_arch = "x86_64")']
 # x86-64-v2 (SSE4.2/POPCNT) enables the SSE4.1 fast paths in the minibwa DP
 # kernels without native codegen, so the binary stays portable across any
 # CPU from ~2009 on. (Profiling showed baseline x86-64 codegen emulates those

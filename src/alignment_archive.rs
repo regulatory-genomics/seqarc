@@ -460,6 +460,7 @@ enum IdMode {
     None = 0,
     Shared = 1,
     SlashMate = 2,
+    PerMate = 3,
 }
 
 impl IdMode {
@@ -468,7 +469,7 @@ impl IdMode {
             0 => Ok(Self::None),
             1 => Ok(Self::Shared),
             2 => Ok(Self::SlashMate),
-            3 => Err(Error::InvalidFormat("reserved identifier mode".into())),
+            3 => Ok(Self::PerMate),
             _ => unreachable!(),
         }
     }
@@ -506,6 +507,8 @@ impl IdModeDetector {
             && first[..first.len() - 2] == second[..second.len() - 2]
         {
             IdMode::SlashMate
+        } else if per_mate_pair(first, second) {
+            IdMode::PerMate
         } else {
             return Err(Error::InvalidInput(
                 "paired read identifiers must match, or use matching /1 and /2 suffixes".into(),
@@ -532,6 +535,25 @@ impl IdModeDetector {
             IdMode::None
         }
     }
+}
+
+fn per_mate_pair(first: &[u8], second: &[u8]) -> bool {
+    let mut mate_position = None;
+    for position in 0..first.len().saturating_sub(1) {
+        if first[position..].starts_with(b"/1")
+            && second
+                .get(position..)
+                .is_some_and(|value| value.starts_with(b"/2"))
+        {
+            if mate_position.replace(position).is_some() {
+                return false;
+            }
+        }
+    }
+    let Some(position) = mate_position else {
+        return false;
+    };
+    first[..position] == second[..position] && first[position + 2..] == second[position + 2..]
 }
 
 fn index_build_options(
@@ -1073,10 +1095,11 @@ fn compress_with_index<I2: AsRef<Path>>(
                     }
                 }
                 if biological_streams == 2 && records[0].id != records[1].id {
-                    let slash_pair = records[0].id.ends_with(b"/1")
-                        && records[1].id.ends_with(b"/2")
-                        && records[0].id[..records[0].id.len() - 2]
-                            == records[1].id[..records[1].id.len() - 2];
+                    let slash_pair = per_mate_pair(&records[0].id, &records[1].id)
+                        || (records[0].id.ends_with(b"/1")
+                            && records[1].id.ends_with(b"/2")
+                            && records[0].id[..records[0].id.len() - 2]
+                                == records[1].id[..records[1].id.len() - 2]);
                     if !slash_pair {
                         return Err(Error::InvalidInput(
                             "paired read identifiers must match, or use matching /1 and /2 suffixes".into(),
@@ -2425,6 +2448,7 @@ pub fn read_archive_info_with_breakdown<R: Read + Seek>(
         IdMode::None => "none",
         IdMode::Shared => "shared",
         IdMode::SlashMate => "slash-mate",
+        IdMode::PerMate => "per-mate",
     };
     let breakdown = collect_breakdown.then(|| SectionBreakdown {
         preamble: (PREAMBLE_BYTES + 4) as u64,
@@ -3191,7 +3215,7 @@ fn write_id_stream(
         let ids = pairs.iter().map(|pair| {
             let id = &pair.first.id;
             if mode == IdMode::SlashMate {
-                &id[..id.len().saturating_sub(2)]
+                &id[..id.len() - 2]
             } else {
                 id.as_slice()
             }
@@ -3200,12 +3224,24 @@ fn write_id_stream(
     }
     write_u64(output, block.len() as u64)?;
     output.extend(block);
-    // Identifier storage is shared across biological mates. The decoder
-    // derives the second mate from the first, so no second block is emitted.
     if layout == AlignmentLayout::PairedEnd {
-        // Keep the chunk's raw section layout self-delimiting: the second
-        // stream has no identifier block in the shared-identifier format.
-        write_u64(output, 0)?;
+        let mut second_block = Vec::new();
+        if mode == IdMode::PerMate {
+            let ids = pairs
+                .iter()
+                .map(|pair| {
+                    pair.second
+                        .as_ref()
+                        .map(|record| record.id.as_slice())
+                        .ok_or_else(|| {
+                            Error::InvalidInput("paired read identifier is missing".into())
+                        })
+                })
+                .collect::<Result<Vec<_>>>()?;
+            write_prefix_ids(&mut second_block, ids)?;
+        }
+        write_u64(output, second_block.len() as u64)?;
+        output.extend(second_block);
     }
     Ok(())
 }
@@ -4495,12 +4531,20 @@ fn decode_ids(
         .get(start..end)
         .ok_or_else(|| Error::InvalidFormat("ID block exceeds section".into()))?;
     cursor.set_position(end as u64);
-    if layout == AlignmentLayout::PairedEnd {
+    let mate_block = if layout == AlignmentLayout::PairedEnd {
         let mate_length = usize_from(read_u64(&mut cursor)?, "mate-2 ID block")?;
-        if mate_length != 0 {
-            return Err(Error::InvalidFormat("unexpected mate-2 ID bytes".into()));
-        }
-    }
+        let start = cursor.position() as usize;
+        let end = start
+            .checked_add(mate_length)
+            .ok_or_else(|| Error::InvalidFormat("mate-2 ID block length overflow".into()))?;
+        let block = input
+            .get(start..end)
+            .ok_or_else(|| Error::InvalidFormat("mate-2 ID block exceeds section".into()))?;
+        cursor.set_position(end as u64);
+        Some(block)
+    } else {
+        None
+    };
     if cursor.position() != cursor.get_ref().len() as u64 {
         return Err(Error::InvalidFormat("trailing ID block bytes".into()));
     }
@@ -4513,14 +4557,19 @@ fn decode_ids(
         decode_prefix_ids(block, count)?
     };
     if layout == AlignmentLayout::SingleEnd {
+        if mode == IdMode::PerMate {
+            return Err(Error::InvalidFormat(
+                "per-mate identifiers require paired-end layout".into(),
+            ));
+        }
         return Ok(vec![first]);
+    }
+    if mode != IdMode::PerMate && mate_block.is_some_and(|block| !block.is_empty()) {
+        return Err(Error::InvalidFormat("unexpected mate-2 ID bytes".into()));
     }
     let (first, second) = match mode {
         IdMode::None => (first, vec![Vec::new(); count]),
         IdMode::Shared => (first.clone(), first),
-        // Each identifier is allocated exactly once per mate: mate 1 gets the
-        // "/1" suffix appended in place, mate 2 reuses a clone of mate 1 with
-        // the suffix replaced (no reallocation, same length).
         IdMode::SlashMate => {
             let first = first
                 .into_iter()
@@ -4540,6 +4589,11 @@ fn decode_ids(
                 })
                 .collect();
             (first, second)
+        }
+        IdMode::PerMate => {
+            let block =
+                mate_block.ok_or_else(|| Error::InvalidFormat("missing mate-2 ID block".into()))?;
+            (first, decode_prefix_ids(block, count)?)
         }
     };
     Ok(vec![first, second])
